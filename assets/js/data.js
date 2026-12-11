@@ -357,5 +357,7 @@
     "the-inheritance-of-loss": ["thoughtful"], "pride-and-prejudice": ["funny", "tender"], "jane-eyre": ["tender"],
     "mrs-dalloway": ["thoughtful"], "gitanjali": ["thoughtful", "tender"]
   };
-  window.PS_DATA.books.forEach(b => { b.mood = moods[b.slug] || []; });
+  // Quick reads for the quiz's "quick or long" question; everything else counts as a long read.
+  const quick = ["jo-beet-jaata-hai", "madhushala", "rashmirathi", "yama", "ashadh-ka-ek-din", "gitanjali", "train-to-pakistan", "the-guide", "mrs-dalloway"];
+  window.PS_DATA.books.forEach(b => { b.mood = moods[b.slug] || []; b.length = quick.includes(b.slug) ? "short" : "long"; });
 })();

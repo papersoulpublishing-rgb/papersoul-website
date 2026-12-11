@@ -76,7 +76,7 @@
   const item = (b, i = 0) => {
     const a = authorOf(b);
     return `<article data-reveal style="--i:${i % 4}">${coverLink(b)}
-      <div class="cap">${b.ours ? `<em class="ours-tag">By PaperSoul</em>` : ""}<a href="book.html#${esc(b.slug)}"${lang(b.title)}>${esc(b.title)}</a><span${lang(a?.name)}>${esc(a?.name || "")}</span></div></article>`;
+      <div class="cap"><div>${b.ours ? `<em class="ours-tag">By PaperSoul</em>` : ""}<a href="book.html#${esc(b.slug)}"${lang(b.title)}>${esc(b.title)}</a><span${lang(a?.name)}>${esc(a?.name || "")}</span></div>${heart(b)}</div></article>`;
   };
   // A title page under a hinged cover
   const opener = (b, id = "") => {
@@ -97,6 +97,30 @@
     const d = { Language: b.lang, Form: b.genre, ...(b.details || {}) };
     const rows = (keys || Object.keys(d)).filter(k => d[k]);
     return `<dl class="facts">${rows.map(k => `<div><dt>${esc(k)}</dt><dd>${esc(d[k])}</dd></div>`).join("")}</dl>`;
+  };
+
+  /* ---------- reading list: saved in this browser, no account needed ---------- */
+  const LIST = "ps-reading-list";
+  const getList = () => { try { return JSON.parse(localStorage.getItem(LIST)) || []; } catch { return []; } };
+  const inList = slug => getList().includes(slug);
+  const HEART = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.3s-7.4-4.5-9.2-9.2C1.6 7.8 3.7 4.6 7 4.6c2 0 3.4 1.1 5 3 1.6-1.9 3-3 5-3 3.3 0 5.4 3.2 4.2 6.5-1.8 4.7-9.2 9.2-9.2 9.2z"/></svg>`;
+  const heart = (b, big) => {
+    const on = inList(b.slug);
+    return `<button class="want${big ? " big" : ""}" type="button" data-want="${esc(b.slug)}" aria-pressed="${on}" aria-label="Want to read: ${esc(b.title)}" title="Want to read">${HEART}${big ? `<span class="want-t">${on ? "On your list" : "Want to read"}</span>` : ""}</button>`;
+  };
+
+  /* ---------- share: WhatsApp, X, and the phone's share sheet (Instagram and the rest) ---------- */
+  const SITE = "https://papersoul.biz/";
+  const shareBar = (url, text, label = "Share") => `<div class="share" data-url="${esc(url)}" data-text="${esc(text)}">
+      <span class="small">${esc(label)}</span>
+      <a class="sh" href="https://wa.me/?text=${encodeURIComponent(`${text} ${url}`)}" target="_blank" rel="noopener">WhatsApp</a>
+      <a class="sh" href="https://x.com/intent/post?text=${encodeURIComponent(text)}&url=${encodeURIComponent(url)}" target="_blank" rel="noopener">X</a>
+      <button class="sh" type="button" data-share-more>${navigator.share ? "Instagram &amp; more" : "Copy link"}</button>
+    </div>`;
+  const bookShare = b => {
+    const a = authorOf(b), by = a ? ` by ${a.name}` : "";
+    const text = b.ours ? `"${b.title}"${by}, published by PaperSoul.` : `"${b.title}"${by}, one of PaperSoul's reads for ${fill.when}.`;
+    return shareBar(`${SITE}book.html#${b.slug}`, text, "Share this book");
   };
 
   /* ---------- reveal on scroll ---------- */
@@ -126,7 +150,8 @@
           <p class="rd-label">The story</p>
           <p class="rd-story">${esc(b.story || b.blurb)}</p>
           ${funFact(b)}
-          <div class="actions"><a class="btn" href="book.html#${esc(b.slug)}">More about it</a>${b.buy ? `<a class="btn ghost" href="${esc(b.buy.url)}" target="_blank" rel="noopener">${esc(b.buy.label)}</a>` : ""}</div>
+          <div class="actions"><a class="btn" href="book.html#${esc(b.slug)}">More about it</a>${heart(b, true)}${b.buy ? `<a class="btn ghost" href="${esc(b.buy.url)}" target="_blank" rel="noopener">${esc(b.buy.label)}</a>` : ""}</div>
+          ${bookShare(b)}
           <p class="pick">${note(b)}</p>
         </div>
       </div>
@@ -226,7 +251,8 @@
           ${a ? `<p class="by"${lang(a.name)}>${esc(a.name)}</p>` : ""}
           <p class="rd-meta">${y ? `<span>Published <b>${esc(y)}</b></span>` : ""}<span>${esc(b.genre)}</span><span>${esc(b.lang)}</span></p>
           <p class="ours-blurb">${esc(b.story || b.blurb)}</p>
-          <div class="actions"><a class="btn" data-open href="book.html#${esc(b.slug)}">Open the book</a>${b.buy ? `<a class="btn ghost" href="${esc(b.buy.url)}" target="_blank" rel="noopener">${esc(b.buy.label)}</a>` : ""}</div>
+          <div class="actions"><a class="btn" data-open href="book.html#${esc(b.slug)}">Open the book</a>${heart(b, true)}${b.buy ? `<a class="btn ghost" href="${esc(b.buy.url)}" target="_blank" rel="noopener">${esc(b.buy.label)}</a>` : ""}</div>
+          ${bookShare(b)}
         </div>
       </article>`;
     };
@@ -237,18 +263,31 @@
         <div class="grid">${bs.map(item).join("")}</div>
       </section>` : "";
     };
-    let view = "all", pick = "Hindi";
+    const myList = () => {
+      const bs = getList().map(s => D.books.find(b => b.slug === s)).filter(Boolean);
+      return bs.length ? `<section class="group">
+        <div class="group-h"><h3>Want to read.</h3><span class="small">${bs.length} ${bs.length === 1 ? "book" : "books"} · saved in this browser</span></div>
+        <div class="grid">${bs.map(item).join("")}</div>
+      </section>` : `<div class="list-empty"><p>Your list is empty.</p><p class="small">Tap ♡ on any book to save it here. It stays in this browser, no account needed.</p></div>`;
+    };
+    const countEl = $("[data-list-count]");
+    const count = () => { if (countEl) { const n = getList().length; countEl.textContent = n ? n : ""; } };
+    let view = location.hash === "#my-list" ? "list" : "all", pick = "Hindi";
     const render = () => {
+      count();
       root.innerHTML = view === "ours"
         ? `<div class="ours-list">${ours.map(feature).join("")}</div>`
+        : view === "list" ? myList()
         : `${ours.length ? `<div class="ours-list">${ours.map(feature).join("")}</div>` : ""}${group(pick)}`;
       langs.hidden = view !== "all";
       $$("[data-view]").forEach(x => x.setAttribute("aria-pressed", x.dataset.view === view));
       $$("[data-lang]").forEach(x => x.setAttribute("aria-pressed", x.dataset.lang === pick));
-      reveal(root);
+      if (first) { reveal(root); first = false; } else $$("[data-reveal]", root).forEach(el => el.classList.add("in")); // tab switches show at once
     };
+    let first = true;
     $$("[data-view]").forEach(x => x.addEventListener("click", () => { view = x.dataset.view; render(); }));
     $$("[data-lang]").forEach(x => x.addEventListener("click", () => { pick = x.dataset.lang; render(); }));
+    addEventListener("ps-list", () => { if (view === "list") render(); else count(); });
     render();
   }
 
@@ -276,7 +315,8 @@
             ${funFact(b)}
             ${facts(b)}
             <p class="pick">${note(b)} ${esc(b.availability || "")}</p>
-            <div class="actions">${b.buy ? `<a class="btn" href="${esc(b.buy.url)}" target="_blank" rel="noopener">${esc(b.buy.label)}</a>` : ""}<a class="btn ghost" href="community.html">Talk about it</a></div>
+            <div class="actions">${b.buy ? `<a class="btn" href="${esc(b.buy.url)}" target="_blank" rel="noopener">${esc(b.buy.label)}</a>` : ""}${heart(b, true)}<a class="btn ghost" href="community.html">Talk about it</a></div>
+            ${bookShare(b)}
           </div>
         </div>
         ${more.length ? `<section class="sec"><div class="more-h"><h2>More reads.</h2><a class="link" href="books.html">All twenty</a></div><div class="grid">${more.map(item).join("")}</div></section>` : ""}`;
@@ -333,6 +373,7 @@
   const QUIZ = [
     { k: "lang", q: "Which language?", a: [["Hindi", "Hindi"], ["English", "English"], ["Either is fine", "any"]] },
     { k: "form", q: "What kind of book?", a: [["Poems", "Poetry"], ["A story", "Fiction"], ["A play", "Drama"], ["Surprise me", "any"]] },
+    { k: "len", q: "A quick read or a long one?", a: [["A quick read", "short"], ["A long, deep read", "long"], ["Either", "any"]] },
     { k: "era", q: "Old or new?", a: [["A classic", "old"], ["Something modern", "new"], ["Doesn't matter", "any"]] },
     { k: "mood", q: "And the mood?", a: [["Thoughtful", "thoughtful"], ["Tender", "tender"], ["Funny", "funny"], ["Epic", "epic"]] }
   ];
@@ -349,6 +390,7 @@
     if (qAns.form !== "any") n += b.genre === qAns.form ? 4 : 0;
     const y = yearNum(b);
     if (qAns.era !== "any" && y) n += (qAns.era === "old" ? y < 1960 : y >= 1960) ? 2 : 0;
+    if (qAns.len !== "any" && b.length === qAns.len) n += 2;
     if ((b.mood || []).includes(qAns.mood)) n += 3;
     return n;
   };
@@ -365,7 +407,6 @@
   };
   const drawR = () => {
     const b = qPicks[qAt], a = authorOf(b);
-    const share = `https://wa.me/?text=${encodeURIComponent(`I took the PaperSoul reading quiz and got "${b.title}". Find yours: https://papersoul.biz/books.html#quiz`)}`;
     quiz.innerHTML = `<div class="qz qz-res">${X}
       <p class="small">${qAt ? "Another match" : "Your read"}</p>
       <div class="qz-book">
@@ -381,8 +422,9 @@
         <a class="btn" data-open href="book.html#${esc(b.slug)}">Open the book</a>
         ${qAt < qPicks.length - 1 ? `<button class="btn ghost" type="button" data-qz="next">Another match</button>` : ""}
         <button class="btn ghost" type="button" data-qz="again">Start over</button>
-        <a class="btn ghost" href="${share}" target="_blank" rel="noopener">Share on WhatsApp</a>
+        ${heart(b, true)}
       </div>
+      ${shareBar(`${SITE}books.html#quiz`, `I took the PaperSoul reading quiz and got "${b.title}". Find yours:`, "Share your result")}
     </div>`;
   };
   const startQuiz = () => {
@@ -410,6 +452,35 @@
     if (t) { e.preventDefault(); startQuiz(); }
   });
   if (location.hash === "#quiz") startQuiz();
+
+  /* ---------- hearts and share buttons, wherever they appear ---------- */
+  document.addEventListener("click", async e => {
+    const w = e.target.closest("[data-want]");
+    if (w) {
+      const slug = w.dataset.want, l = getList(), i = l.indexOf(slug);
+      if (i < 0) l.push(slug); else l.splice(i, 1);
+      try { localStorage.setItem(LIST, JSON.stringify(l)); } catch {}
+      const on = i < 0;
+      $$(`[data-want="${CSS.escape(slug)}"]`).forEach(x => {
+        x.setAttribute("aria-pressed", on);
+        const t = $(".want-t", x); if (t) t.textContent = on ? "On your list" : "Want to read";
+        x.classList.remove("pop"); void x.offsetWidth; if (on) x.classList.add("pop");
+      });
+      if (on) track("want-to-read");
+      dispatchEvent(new Event("ps-list"));
+      return;
+    }
+    const m = e.target.closest("[data-share-more]");
+    if (m) {
+      const bar = m.closest(".share"), url = bar.dataset.url, text = bar.dataset.text;
+      if (navigator.share) { try { await navigator.share({ title: "PaperSoul", text, url }); } catch {} return; }
+      try { await navigator.clipboard.writeText(`${text} ${url}`); } catch {}
+      let n = $(".share-note", bar);
+      if (!n) { n = document.createElement("span"); n.className = "share-note"; n.setAttribute("role", "status"); bar.append(n); }
+      n.textContent = "Link copied. Paste it into Instagram, or anywhere you like.";
+    }
+  });
+  $$("[data-share]").forEach(el => { el.outerHTML = shareBar(SITE + (el.dataset.share || ""), el.dataset.text || "", el.dataset.label || "Share"); });
 
   /* ---------- forms ---------- */
   const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
