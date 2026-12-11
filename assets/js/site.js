@@ -466,7 +466,7 @@
         const t = $(".want-t", x); if (t) t.textContent = on ? "On your list" : "Want to read";
         x.classList.remove("pop"); void x.offsetWidth; if (on) x.classList.add("pop");
       });
-      if (on) track("want-to-read");
+      if (on) track(`want-to-read/${slug}`); // one counter per book, private in GoatCounter
       dispatchEvent(new Event("ps-list"));
       return;
     }
