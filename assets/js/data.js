@@ -345,4 +345,17 @@
       fact: "Gitanjali means 'song offering'. Tagore made the English versions himself." }
   };
   window.PS_DATA.books.forEach(b => Object.assign(b, more[b.slug] || {}));
+
+  // Moods for the reading quiz on the Books page: thoughtful, tender, funny, epic.
+  const moods = {
+    "jo-beet-jaata-hai": ["thoughtful", "tender"], "godaan": ["thoughtful"], "madhushala": ["thoughtful", "epic"],
+    "gunahon-ka-devta": ["tender"], "raag-darbari": ["funny"], "maila-aanchal": ["thoughtful"],
+    "kamayani": ["epic", "thoughtful"], "rashmirathi": ["epic"], "tamas": ["thoughtful"],
+    "ashadh-ka-ek-din": ["tender"], "yama": ["tender", "thoughtful"],
+    "the-god-of-small-things": ["tender", "thoughtful"], "midnights-children": ["epic", "funny"],
+    "a-suitable-boy": ["tender", "funny"], "the-guide": ["funny", "thoughtful"], "train-to-pakistan": ["thoughtful"],
+    "the-inheritance-of-loss": ["thoughtful"], "pride-and-prejudice": ["funny", "tender"], "jane-eyre": ["tender"],
+    "mrs-dalloway": ["thoughtful"], "gitanjali": ["thoughtful", "tender"]
+  };
+  window.PS_DATA.books.forEach(b => { b.mood = moods[b.slug] || []; });
 })();

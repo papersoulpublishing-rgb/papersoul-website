@@ -40,7 +40,17 @@
   if (foot) {
     const soc = Object.entries(C.social || {}).filter(([, u]) => u);
     const names = { reddit: "Reddit", discord: "Discord", telegram: "Telegram", instagram: "Instagram", x: "X", linkedin: "LinkedIn", youtube: "YouTube" };
-    foot.outerHTML = `<footer class="site-foot"><div class="wrap foot">
+    const news = C.newsletter ? `<section class="news wrap" aria-label="Newsletter">
+      <div><h2>Once a month.</h2><p>New reads, writing prompts and PaperSoul events, in your inbox.</p></div>
+      <form class="news-form" data-form="newsletter" novalidate>
+        <label class="sr" for="nl-email">Email</label>
+        <input id="nl-email" name="email" type="email" autocomplete="email" placeholder="your@email.com" required>
+        <button class="btn" type="submit">Subscribe</button>
+        <span class="err" id="nl-email-err"></span>
+        <p class="status" role="status"></p>
+      </form>
+    </section>` : "";
+    foot.outerHTML = news + `<footer class="site-foot"><div class="wrap foot">
       <span>PaperSoul · Hindi and English literature © ${new Date().getFullYear()}</span>
       <ul>${C.email ? `<li><a href="mailto:${esc(C.email)}">${esc(C.email)}</a></li>` : ""}<li><a href="about.html">About</a></li><li><a href="publish.html#write">Contact</a></li>${soc.map(([k, u]) => `<li><a href="${esc(u)}" target="_blank" rel="noopener">${names[k] || k}</a></li>`).join("")}</ul>
     </div></footer>`;
@@ -167,6 +177,17 @@
     e.preventDefault();
     openReader(b, link.querySelector(".cover"));
   });
+
+  /* ---------- visitor stats (GoatCounter, only once configured) ---------- */
+  if (C.goatcounter && !/^(localhost|127\.)/.test(location.hostname) && location.protocol !== "file:") {
+    const gc = document.createElement("script");
+    gc.async = true;
+    gc.src = "https://gc.zgo.at/count.js";
+    gc.dataset.goatcounter = `https://${C.goatcounter}.goatcounter.com/count`;
+    document.head.append(gc);
+  }
+  // counts an action (newsletter sign-up, sent form, finished quiz) as an event in GoatCounter
+  const track = name => { try { window.goatcounter?.count?.({ path: name, title: name, event: true }); } catch {} };
 
   /* ---------- pages ---------- */
   if (page === "home") {
@@ -308,6 +329,88 @@
 
   reveal();
 
+  /* ---------- reading quiz: four questions, one book ---------- */
+  const QUIZ = [
+    { k: "lang", q: "Which language?", a: [["Hindi", "Hindi"], ["English", "English"], ["Either is fine", "any"]] },
+    { k: "form", q: "What kind of book?", a: [["Poems", "Poetry"], ["A story", "Fiction"], ["A play", "Drama"], ["Surprise me", "any"]] },
+    { k: "era", q: "Old or new?", a: [["A classic", "old"], ["Something modern", "new"], ["Doesn't matter", "any"]] },
+    { k: "mood", q: "And the mood?", a: [["Thoughtful", "thoughtful"], ["Tender", "tender"], ["Funny", "funny"], ["Epic", "epic"]] }
+  ];
+  const quiz = document.createElement("dialog");
+  quiz.className = "quiz";
+  quiz.setAttribute("aria-label", "Reading quiz");
+  document.body.append(quiz);
+  let qStep = 0, qAns = {}, qPicks = [], qAt = 0;
+  const X = `<button class="qz-x" type="button" aria-label="Close">×</button>`;
+  const yearNum = b => +((year(b).match(/\d{4}/) || [])[0] || 0);
+  const qScore = b => {
+    let n = Math.random() * .5; // breaks ties, so a retake can surface something new
+    if (qAns.lang !== "any") n += b.lang === qAns.lang ? 6 : -20;
+    if (qAns.form !== "any") n += b.genre === qAns.form ? 4 : 0;
+    const y = yearNum(b);
+    if (qAns.era !== "any" && y) n += (qAns.era === "old" ? y < 1960 : y >= 1960) ? 2 : 0;
+    if ((b.mood || []).includes(qAns.mood)) n += 3;
+    return n;
+  };
+  const drawQ = () => {
+    const s = QUIZ[qStep];
+    quiz.innerHTML = `<div class="qz">${X}
+      <p class="small">Question ${qStep + 1} of ${QUIZ.length}</p>
+      <div class="qz-bar"><i style="width:${qStep / QUIZ.length * 100}%"></i></div>
+      <h2>${s.q}</h2>
+      <div class="qz-opts">${s.a.map(([t, v]) => `<button class="qz-opt" type="button" data-v="${v}">${t}</button>`).join("")}</div>
+    </div>`;
+    requestAnimationFrame(() => { const i = $(".qz-bar i", quiz); if (i) i.style.width = `${(qStep + 1) / QUIZ.length * 100}%`; });
+    $(".qz-opt", quiz).focus();
+  };
+  const drawR = () => {
+    const b = qPicks[qAt], a = authorOf(b);
+    const share = `https://wa.me/?text=${encodeURIComponent(`I took the PaperSoul reading quiz and got "${b.title}". Find yours: https://papersoul.biz/books.html#quiz`)}`;
+    quiz.innerHTML = `<div class="qz qz-res">${X}
+      <p class="small">${qAt ? "Another match" : "Your read"}</p>
+      <div class="qz-book">
+        <a class="cv-link" data-open href="book.html#${esc(b.slug)}" aria-label="${esc(b.title)}">${cover(b)}</a>
+        <div>
+          <h2${lang(b.title)}>${esc(b.title)}</h2>
+          <p class="qz-au"${lang(a?.name)}>${esc(a?.name || "")}${year(b) ? ` · ${esc(year(b))}` : ""}</p>
+          ${b.story ? `<p class="qz-story">${esc(b.story)}</p>` : ""}
+          <p class="small qz-note">${note(b)}</p>
+        </div>
+      </div>
+      <div class="actions">
+        <a class="btn" data-open href="book.html#${esc(b.slug)}">Open the book</a>
+        ${qAt < qPicks.length - 1 ? `<button class="btn ghost" type="button" data-qz="next">Another match</button>` : ""}
+        <button class="btn ghost" type="button" data-qz="again">Start over</button>
+        <a class="btn ghost" href="${share}" target="_blank" rel="noopener">Share on WhatsApp</a>
+      </div>
+    </div>`;
+  };
+  const startQuiz = () => {
+    qStep = 0; qAns = {};
+    drawQ();
+    if (!quiz.open) quiz.showModal();
+  };
+  quiz.addEventListener("click", e => {
+    const o = e.target.closest(".qz-opt");
+    if (o) {
+      qAns[QUIZ[qStep].k] = o.dataset.v;
+      if (++qStep < QUIZ.length) return drawQ();
+      qPicks = D.books.map(b => [qScore(b), b]).sort((x, y) => y[0] - x[0]).slice(0, 3).map(x => x[1]);
+      qAt = 0;
+      drawR();
+      track("quiz-finished");
+      return;
+    }
+    const c = e.target.closest("[data-qz]");
+    if (c) { if (c.dataset.qz === "next") { qAt++; drawR(); } else startQuiz(); return; }
+    if (e.target === quiz || e.target.closest(".qz-x")) quiz.close();
+  });
+  document.addEventListener("click", e => {
+    const t = e.target.closest("[data-quiz]");
+    if (t) { e.preventDefault(); startQuiz(); }
+  });
+  if (location.hash === "#quiz") startQuiz();
+
   /* ---------- forms ---------- */
   const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
   $$("form[data-form]").forEach(form => {
@@ -326,31 +429,53 @@
         if (msg && !first) first = el;
       });
       if (first) { first.focus(); status.textContent = ""; return; }
-      if (!C.formEndpoint) {
-        // No form service yet: open the visitor's email app, addressed to us and filled in
-        const to = form.dataset.mailto || C.email;
-        if (!to) { status.textContent = "Thanks. Our forms aren't connected yet, so nothing was sent."; return; }
-        const d = Object.fromEntries(new FormData(form));
-        const subj = { manuscript: "Manuscript", community: "Community", general: "Hello" }[d.subject] || "Hello";
-        location.href = `mailto:${to}?subject=${encodeURIComponent(`${subj} from ${d.name || "a reader"}`)}&body=${encodeURIComponent(`${d.message || ""}\n\n${d.name || ""}\n${d.email || ""}`)}`;
-        status.textContent = `Opening your email app. If nothing happens, write to ${to}.`;
-        return;
-      }
+      const d = Object.fromEntries(new FormData(form));
       const btn = $("button[type=submit]", form);
-      btn.disabled = true;
-      status.textContent = "Sending…";
-      try {
-        const data = Object.fromEntries(new FormData(form));
-        data._form = form.dataset.form;
-        const r = await fetch(C.formEndpoint, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(data) });
-        if (!r.ok) throw new Error(r.status);
-        form.reset();
-        status.textContent = form.dataset.form === "newsletter" ? "You're on the list." : "Thanks. We'll reply by email.";
-      } catch {
-        status.textContent = "That didn't send. Please try again.";
-      } finally {
-        btn.disabled = false;
+      const send = async (msg, ok, fn) => {
+        btn.disabled = true;
+        status.textContent = msg;
+        try { await fn(); form.reset(); status.textContent = ok; }
+        catch { status.textContent = "That didn't go through. Please try again."; }
+        finally { btn.disabled = false; }
+      };
+
+      // newsletter: Buttondown (asks the reader to confirm by email)
+      if (form.dataset.form === "newsletter") {
+        return send("Subscribing…", "Almost there. Check your inbox to confirm.", async () => {
+          await fetch(`https://buttondown.com/api/emails/embed-subscribe/${encodeURIComponent(C.newsletter)}`, { method: "POST", mode: "no-cors", body: new URLSearchParams({ email: d.email.trim() }) });
+          track("newsletter-signup");
+        });
       }
+
+      if (d.botcheck) { form.reset(); status.textContent = "Thanks. We'll reply by email."; return; } // a bot filled the hidden box
+      const subj = { manuscript: "Manuscript", community: "Community", general: "Hello" }[d.subject] || "Hello";
+
+      // contact / manuscript: Web3Forms emails it straight to us
+      if (C.web3formsKey) {
+        return send("Sending…", "Thanks. It's with us, and a real person will reply by email.", async () => {
+          const r = await fetch("https://api.web3forms.com/submit", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Accept: "application/json" },
+            body: JSON.stringify({ access_key: C.web3formsKey, subject: `${subj} from ${d.name} · PaperSoul website`, from_name: "PaperSoul website", replyto: d.email, name: d.name, email: d.email, about: subj, message: d.message })
+          });
+          const j = await r.json().catch(() => ({}));
+          if (!r.ok || j.success === false) throw new Error(r.status);
+          track("publish-form-sent");
+        });
+      }
+
+      if (C.formEndpoint) {
+        return send("Sending…", "Thanks. We'll reply by email.", async () => {
+          const r = await fetch(C.formEndpoint, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ ...d, _form: form.dataset.form }) });
+          if (!r.ok) throw new Error(r.status);
+        });
+      }
+
+      // no form service yet: open the visitor's email app, addressed to us and filled in
+      const to = form.dataset.mailto || C.email;
+      if (!to) { status.textContent = "Thanks. Our forms aren't connected yet, so nothing was sent."; return; }
+      location.href = `mailto:${to}?subject=${encodeURIComponent(`${subj} from ${d.name || "a reader"}`)}&body=${encodeURIComponent(`${d.message || ""}\n\n${d.name || ""}\n${d.email || ""}`)}`;
+      status.textContent = `Opening your email app. If nothing happens, write to ${to}.`;
     });
     $$("[required]", form).forEach(el => el.addEventListener("input", () => {
       if (el.getAttribute("aria-invalid") === "true") { el.setAttribute("aria-invalid", "false"); const err = $(`#${el.id}-err`); if (err) err.textContent = ""; }

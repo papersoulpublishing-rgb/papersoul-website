@@ -6,8 +6,19 @@ window.PS_CONFIG = {
   // Public email shown on the Contact page and footer. Leave "" to hide.
   email: "papersoulpublishing@gmail.com",
 
-  // Form service endpoint (for example a Formspree URL such as "https://formspree.io/f/xxxxxxx").
-  // While this is "", forms validate but tell the visitor they are not connected yet.
+  // Web3Forms access key (free, from web3forms.com). Sends the "Publish yours" form straight to the email above.
+  // While this is "", the form opens the visitor's own email app instead.
+  web3formsKey: "",
+
+  // Buttondown username (free, from buttondown.com). Turns on the newsletter sign-up above every footer.
+  // While this is "", the sign-up box is hidden. The subscriber count is in your Buttondown dashboard.
+  newsletter: "",
+
+  // GoatCounter code (free, from goatcounter.com): "papersoul" for papersoul.goatcounter.com.
+  // Counts visits, plus newsletter sign-ups, sent forms and finished quizzes. While "", nothing is counted.
+  goatcounter: "",
+
+  // Any other form service (optional, advanced). Leave "".
   formEndpoint: "",
 
   // Social and community links. Leave "" to hide a link.
