@@ -28,7 +28,7 @@
       <header class="site-head"><div class="wrap head-in">
         <a class="brand" href="index.html" aria-label="PaperSoul, home"><img class="logo" src="assets/img/logo-mark.png" alt="" width="300" height="320"><span>Paper<em>Soul</em></span></a>
         <button class="toggle" aria-expanded="false" aria-controls="nav">Menu</button>
-        <nav id="nav" class="nav" aria-label="Main"><ul>${NAV.map(([k, t, h]) => `<li><a href="${h}"${k === "community" ? ' class="pill"' : ""}${k === here ? ' aria-current="page"' : ""}>${t}</a></li>`).join("")}</ul></nav>
+        <nav id="nav" class="nav" aria-label="Main"><ul>${NAV.map(([k, t, h]) => `<li><a href="${h}"${k === here ? ' aria-current="page"' : ""}>${t}</a></li>`).join("")}</ul></nav>
       </div></header>`;
     const t = $(".toggle"), n = $("#nav"), sh = $(".site-head");
     t.addEventListener("click", () => { const o = t.getAttribute("aria-expanded") !== "true"; t.setAttribute("aria-expanded", o); n.classList.toggle("open", o); });
