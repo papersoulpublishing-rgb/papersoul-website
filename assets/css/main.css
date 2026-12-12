@@ -934,3 +934,10 @@ button.tot-side:hover, a.tot-side:hover { transform: translateY(-4px); border-co
 .pub-hero.solo { grid-template-columns: 1fr; }
 .ideas-strip .os-go { font-size: 14px; }
 .ideas-strip .os-go span { font-size: inherit; }
+
+/* Home hero: the three buttons on one line, columns balanced */
+.hero-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: clamp(32px, 5vw, 72px); }
+.hero-row .intro { max-width: 52ch; }
+.hero-row .actions { align-items: center; margin-top: 24px; }
+.hero-row .actions .quiz-pill { margin: 0; padding: 12px 18px; font-size: 15px; }
+@media (max-width: 860px) { .hero-row { grid-template-columns: 1fr; gap: 20px; } }
