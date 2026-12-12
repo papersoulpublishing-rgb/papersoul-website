@@ -799,3 +799,37 @@ button.tot-side:hover, a.tot-side:hover { transform: translateY(-4px); border-co
 .set-row h3 label { font: inherit; color: inherit; letter-spacing: inherit; }
 .acct-stats div { justify-content: flex-end; }
 @media (max-width: 520px) { .shelf-sub button { padding: 9px 12px; } .acct-stats dt { font-size: 12px; } }
+
+/* ---------- Top 3 books and authors, author search ---------- */
+.favs-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px clamp(32px, 5vw, 72px); align-items: start; }
+.favs-grid .t5 { max-width: none; }
+.favs-note { margin-top: 24px; }
+.favs-note a { color: var(--accent); }
+.au-av { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 50%; background: var(--tint); color: var(--accent); font: 400 17px/1 var(--serif); letter-spacing: .02em; }
+.au-av:lang(hi) { font-family: var(--hi); font-size: 16px; }
+.find-cv .au-av { width: 56px; height: 56px; margin: 4px auto 0; font-size: 20px; }
+.find-list .find-h { display: block; padding: 22px 0 8px; border-top: 0; font: 500 12px/1 var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--mute); }
+.find-list .find-h + li { border-top: 1px solid var(--line); }
+.au-list { padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.au-list li { display: flex; align-items: center; gap: 14px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.au-list li > div { min-width: 0; }
+.au-list a, .au-list .ext-t { display: block; font-size: 18px; line-height: 1.3; text-decoration: none; }
+.au-list a:hover { color: var(--accent); }
+.au-list .small { display: block; margin-top: 2px; }
+.fav-split { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 40px clamp(32px, 5vw, 72px); align-items: start; }
+.fav-split.solo { grid-template-columns: 1fr; }
+.fav-h { margin-bottom: 18px; }
+.fav-books { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 900px) {
+  .favs-grid, .fav-split { grid-template-columns: 1fr; }
+}
+@media (max-width: 520px) {
+  .fav-books { gap: 32px 14px; }
+  .fav-books .cap a, .fav-books .cap .cap-t { font-size: 15px; }
+}
+.fav-books { grid-template-columns: repeat(3, minmax(0, 176px)); }
+.cap span span { display: inline; margin: 0; }
+@media (max-width: 520px) {
+  .fav-books { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .acct-tabs button { padding: 9px 11px; font-size: 13px; }
+}

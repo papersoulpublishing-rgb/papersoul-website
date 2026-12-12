@@ -1,5 +1,5 @@
 /* PaperSoul accounts: sign-in, profile, ratings and reviews, "Want to read" hearts kept on every device,
-   reading shelves, My Top 5 and public reader profiles, and the community's monthly vote and This or That.
+   reading shelves, Top 3 books and authors, public reader profiles, and the community's monthly vote and This or That.
    site.js loads this only when supabaseUrl and supabaseKey are set in config.js. */
 (async () => {
   const C = window.PS_CONFIG || {}, P = window.PS;
@@ -87,8 +87,8 @@
       <div class="cap"><div>${i.site ? `<a href="book.html#${esc(i.slug)}"${lang(i.title)}>${esc(i.title)}</a>` : `<b class="cap-t"${lang(i.title)}>${esc(i.title)}</b>`}<span>${sub}</span></div></div></article>`;
   // Open Library needs no key. Google Books is used first only once a key is set in config.js (googleBooksKey).
   const EXT_ID = /^(gb-[A-Za-z0-9_-]{4,40}|ol-OL[0-9]{1,12}W)$/, EXT_COVER = /^https:\/\/(books\.google(usercontent)?\.com|covers\.openlibrary\.org)\//;
-  const fromOpenLibrary = async q => {
-    const r = await fetch(`https://openlibrary.org/search.json?q=${encodeURIComponent(q)}&limit=20&fields=key,title,author_name,cover_i`);
+  const fromOpenLibrary = async (q, by = "q") => {
+    const r = await fetch(`https://openlibrary.org/search.json?${by}=${encodeURIComponent(q)}&limit=20&fields=key,title,author_name,cover_i${by === "q" ? "" : "&sort=editions"}`);
     if (!r.ok) throw new Error(r.status);
     return ((await r.json()).docs || []).map(d => ({
       slug: `ol-${(d.key || "").split("/").pop()}`, title: d.title || "", author: (d.author_name || []).slice(0, 3).join(", "),
@@ -117,13 +117,8 @@
   };
   const bookKey = (title, author) => `${titleKey(title)}|${surnameKey(author)}`;
   const siteKey = b => `${fold(b.slug.replace(/-/g, " "))}|${fold((b.author || "").split("-").pop())}`;
-  const searchBooks = async q => {
-    const t = q.toLowerCase(), tf = fold(q);
-    const ours = D.books.filter(b => [b.title, b.coverWord, authorName(b)].some(s => (s || "").toLowerCase().includes(t)) || (tf.length > 2 && fold(b.slug.replace(/-/g, " ")).includes(tf))).map(b => info(b.slug));
-    let raw;
-    if (C.googleBooksKey) { try { raw = await fromGoogle(q); searchedWith = "Google Books"; } catch {} }
-    if (!raw) { raw = await fromOpenLibrary(q); searchedWith = "Open Library"; }
-    // PaperSoul's own copy wins: its key is built from the slug, so "madhushala" by "…-bachchan" matches Latin spellings
+  // PaperSoul's own copy wins: its key is built from the slug, so "madhushala" by "…-bachchan" matches Latin spellings
+  const mergeBooks = (ours, raw) => {
     const seen = new Map(ours.flatMap(i => [[siteKey(i.site), i], [bookKey(i.title, i.author), i]]));
     const found = [];
     for (const x of raw) {
@@ -137,6 +132,70 @@
       found.push(x);
     }
     return [...ours, ...found.slice(0, 10)];
+  };
+  const searchBooks = async q => {
+    const t = q.toLowerCase(), tf = fold(q);
+    const ours = D.books.filter(b => [b.title, b.coverWord, authorName(b)].some(s => (s || "").toLowerCase().includes(t)) || (tf.length > 2 && fold(b.slug.replace(/-/g, " ")).includes(tf))).map(b => info(b.slug));
+    let raw;
+    if (C.googleBooksKey) { try { raw = await fromGoogle(q); searchedWith = "Google Books"; } catch {} }
+    if (!raw) { raw = await fromOpenLibrary(q); searchedWith = "Open Library"; }
+    return mergeBooks(ours, raw);
+  };
+
+  /* ---------- authors: PaperSoul's own first, then Open Library ---------- */
+  const TOP_N = 3;
+  const extA = {}; // "ol-OL…A" → { name, years }
+  const loadExtAuthors = async ids => {
+    const need = [...new Set(ids)].filter(s => /^ol-/.test(s) && !extA[s]);
+    if (!need.length) return;
+    const { data } = await sb.from("ext_authors").select("id, name, years").in("id", need);
+    (data || []).forEach(r => { extA[r.id] = r; });
+  };
+  const authorById = id => {
+    const a = D.authors.find(x => x.slug === id);
+    if (a) return { id, name: a.name, years: a.place || "", site: a, known: D.books.find(b => b.author === id)?.title || "" };
+    const e = extA[id];
+    return e ? { id, name: e.name, years: e.years || "" } : null;
+  };
+  const initials = n => (n || "").replace(/[^\p{L}\p{M}\s]/gu, "").trim().split(/\s+/).map(w => [...w][0] || "").slice(0, 2).join("").toUpperCase() || "?";
+  const avatar = a => `<span class="au-av" aria-hidden="true"${lang(a.name)}>${esc(initials(a.name))}</span>`;
+  const authorLink = a => a.site ? `<a href="author.html#${esc(a.id)}"${lang(a.name)}>${esc(a.name)}</a>` : `<span class="ext-t"${lang(a.name)}>${esc(a.name)}</span>`;
+  // "Munshi Premchand", "Premchand." and "Bachchan, Harivansh Rai" style names fold to one key
+  const nameKey = n => fold((n || "").replace(/^(munshi|shri|sri|dr|prof)\.?\s+/i, "").replace(/^([^,]+),\s*(.+)$/, "$2 $1"));
+  const yearsOf = (b, d) => { const y = v => ((v || "").match(/\d{4}/) || [])[0]; const by = y(b), dy = y(d); return by && dy ? `${by}–${dy}` : by ? `Born ${by}` : ""; };
+  const searchAuthors = async q => {
+    const t = q.toLowerCase(), tf = fold(q);
+    const ours = D.authors.filter(a => (a.name || "").toLowerCase().includes(t) || (tf.length > 2 && fold(a.slug.replace(/-/g, " ")).includes(tf))).map(a => authorById(a.slug));
+    const r = await fetch(`https://openlibrary.org/search/authors.json?q=${encodeURIComponent(q)}&limit=20&fields=key,name,birth_date,death_date,top_work,work_count`);
+    if (!r.ok) throw new Error(r.status);
+    const seen = new Map(ours.flatMap(a => [[fold(a.id.replace(/-/g, " ")), a], [nameKey(a.name), a]]));
+    const found = [];
+    for (const d of (await r.json()).docs || []) {
+      const id = `ol-${d.key}`, name = (d.name || "").replace(/\s+/g, " ").replace(/[.\s]+$/, "").trim().slice(0, 200);
+      if (!name || !/^ol-OL[0-9]{1,12}A$/.test(id) || !(d.work_count > 0) || /,.*,|\bet al\b/i.test(name)) continue; // skip "A, B, et al" records
+      const x = { id, name, years: yearsOf(d.birth_date, d.death_date), works: d.work_count, known: (d.top_work || "").slice(0, 120) };
+      const k = nameKey(name), had = seen.get(k);
+      if (had) {
+        if (had.site) { if (x.works > (had.olWorks || 0)) { had.olKey = id; had.olWorks = x.works; } } // remember Open Library's record of our author
+        else if (x.works > (had.works || 0)) Object.assign(had, x); // keep the record with the most books
+        continue;
+      }
+      seen.set(k, x);
+      found.push(x);
+    }
+    return [...ours, ...found].slice(0, 4);
+  };
+  const booksByAuthor = async a => {
+    const ours = D.books.filter(b => b.author === a.id).map(b => info(b.slug));
+    const key = a.site ? a.olKey : a.id;
+    const raw = key ? await fromOpenLibrary(key.slice(3), "author_key") : await fromOpenLibrary(a.id.replace(/-/g, " "), "author");
+    return mergeBooks(ours, raw);
+  };
+  const keepExtAuthor = async a => {
+    if (!/^ol-/.test(a.id)) return true;
+    extA[a.id] = { name: a.name, years: a.years };
+    const { error } = await sb.from("ext_authors").upsert({ id: a.id, name: a.name, years: a.years || "" }, { onConflict: "id", ignoreDuplicates: true });
+    return !error;
   };
   // a searched book is saved to ext_books first, so it shows for everyone, on every device
   const keepExt = async i => {
@@ -387,22 +446,25 @@
   const accountPage = async () => {
     const root = $("#account");
     if (!user) { try { localStorage.setItem(RETURN, SAFE.test("account.html" + location.hash) ? "account.html" + location.hash : "account.html"); } catch {} return location.replace("signin.html"); }
-    const [rt, ht, sh, tf] = await Promise.all([
+    const [rt, ht, sh, tf, ta] = await Promise.all([
       sb.from("ratings").select("book_slug, stars, review, updated_at").eq("user_id", user.id).order("updated_at", { ascending: false }),
       sb.from("hearts").select("book_slug, created_at").eq("user_id", user.id),
       sb.from("shelves").select("*").eq("user_id", user.id),
-      sb.from("top_five").select("place, book_slug").eq("user_id", user.id).order("place")
+      sb.from("top_five").select("place, book_slug").eq("user_id", user.id).order("place"),
+      sb.from("top_authors").select("place, author_id").eq("user_id", user.id).order("place")
     ]);
     const mine = rt.data || [], hearts = ht.data || [];
     const extras = !sh.error && !tf.error;           // part 2 tables exist
+    const v5 = !ta.error;                             // part 5: Top 3 authors
     const v4 = !!profile && "reading_goal" in profile; // part 4 columns exist
     // every book on a shelf, newest first: "want" comes from hearts, the other two from shelves
     let rows = [
       ...hearts.map(r => ({ slug: r.book_slug, k: "want", at: r.created_at })),
       ...(sh.data || []).map(r => ({ slug: r.book_slug, k: r.status, at: r.updated_at, progress: r.progress ?? 0, done: r.finished_at || (r.status === "finished" ? r.updated_at : null) }))
     ].sort((x, y) => (y.at > x.at ? 1 : -1));
-    let top = (tf.data || []).map(r => r.book_slug), results = [];
-    await loadExt([...rows.map(r => r.slug), ...top]);
+    let top = (tf.data || []).map(r => r.book_slug).slice(0, TOP_N), results = [];
+    let topA = (ta.data || []).map(r => r.author_id).slice(0, TOP_N), aResults = [], booksOf = "";
+    await Promise.all([loadExt([...rows.map(r => r.slug), ...top]), loadExtAuthors(topA)]);
 
     const yr = new Date().getFullYear();
     const posOf = slug => rows.find(r => r.slug === slug)?.k || "";
@@ -413,8 +475,9 @@
     const shelfK = k => k === "reading" || k === "finished";
     const orRaw = s => info(s) || { slug: s, title: s, author: "" };
     const profileUrl = `${location.origin}${location.pathname.replace(/[^/]*$/, "")}reader.html#${user.id}`;
-    const TABS = [...(extras ? [["shelves", "Shelves"], ["top5", "Top 5"]] : []), ["ratings", "Ratings"], ["settings", "Settings"]];
-    let tab = TABS.some(t => t[0] === location.hash.slice(1)) ? location.hash.slice(1) : TABS[0][0];
+    const TABS = [...(extras ? [["shelves", "Shelves"], ["favs", "Favourites"]] : []), ["ratings", "Ratings"], ["settings", "Settings"]];
+    const asked = location.hash.slice(1) === "top5" ? "favs" : location.hash.slice(1); // old links said #top5
+    let tab = TABS.some(t => t[0] === asked) ? asked : TABS[0][0];
     let shelfTab = count("reading") ? "reading" : "want", nowAt = 0, editing = false, goalEdit = false, nowMsg = "";
 
     root.innerHTML = `
@@ -431,16 +494,20 @@
       <div class="acct-panel" id="panel" role="tabpanel">
         ${extras ? `<div class="find" id="find-wrap">
           <form class="find-form" id="find-form" role="search" novalidate>
-            <label class="sr" for="find-q">Search for any book</label>
-            <div class="si-row"><input id="find-q" type="search" maxlength="120" placeholder="Search any book, in Hindi or English" autocomplete="off"><button class="btn" type="submit">Search</button></div>
+            <label class="sr" for="find-q">Search for any book or author</label>
+            <div class="si-row"><input id="find-q" type="search" maxlength="120" placeholder="Search any book or author" autocomplete="off"><button class="btn" type="submit">Search</button></div>
           </form>
           <p class="status" role="status" id="find-status"></p>
           <ul class="find-list" id="find-list"></ul>
         </div>
         <div data-pane="shelves"><div id="shelves"></div></div>
-        <div data-pane="top5">
-          <div id="t5"></div>
+        <div data-pane="favs">
+          <div class="favs-grid">
+            <div><h2 class="pane-t">Top 3 books</h2><div id="t5"></div></div>
+            ${v5 ? `<div><h2 class="pane-t">Top 3 authors</h2><div id="ta"></div></div>` : ""}
+          </div>
           <p class="status" role="status" id="t5-status"></p>
+          <p class="small favs-note">Shown on <a href="reader.html#${esc(user.id)}">your profile</a>${v4 && profile.is_private ? ", which is private" : ""}.</p>
         </div>` : ""}
         <div data-pane="ratings">
           ${mine.length ? `<ul class="my-ratings">${mine.map(r => { const b = bookOf(r.book_slug); return `<li><a href="book.html#${esc(r.book_slug)}"${lang(b?.title)}>${esc(b?.title || r.book_slug)}</a>${starRow(r.stars)}<time class="small">${when(r.updated_at)}</time></li>`; }).join("")}</ul>` : `<p class="rv-empty">Nothing rated yet. Open any book on PaperSoul and give it stars.</p>`}
@@ -456,7 +523,7 @@
           </form>
           <div class="set-list">
             ${v4 ? `<div class="set-row">
-              <div><h3><label for="priv">Private profile</label></h3><p class="small">Only you see your profile page and Top 5. Reviews still show on book pages.</p></div>
+              <div><h3><label for="priv">Private profile</label></h3><p class="small">Only you see your profile page and favourites. Reviews still show on book pages.</p></div>
               <span class="switch"><input type="checkbox" role="switch" id="priv"${profile.is_private ? " checked" : ""}><span aria-hidden="true"></span></span>
             </div>` : ""}
             <div class="set-row">
@@ -539,7 +606,7 @@
         .map(([n, t]) => `<div><dt>${t}</dt><dd>${n}</dd></div>`).join("");
     };
 
-    /* ----- shelves, search, Top 5 ----- */
+    /* ----- shelves, search, Top 3 books and authors ----- */
     const moveSel = (slug, k) => `<label class="sr" for="mv-${esc(slug)}">Move to</label><select class="shelf-move" id="mv-${esc(slug)}" data-move="${esc(slug)}">${SHELVES.map(([v, t]) => `<option value="${v}"${v === k ? " selected" : ""}>${t}</option>`).join("")}<option value="">Remove</option></select>`;
     const drawShelves = () => {
       const el = $("#shelves");
@@ -550,28 +617,43 @@
           ? `<ul class="shelf-list">${list.map(i => `<li><div>${anyTitle(i)}<span class="small"${lang(i.author)}>${esc(i.author)}</span></div>${moveSel(i.slug, shelfTab)}</li>`).join("")}</ul>`
           : `<p class="rv-empty">Nothing here yet. Search above to add a book.</p>`}`;
     };
+    const ctl = (g, a, n, label, ok, sym) => `<button class="icon-btn" type="button" data-${g}="${a}" data-n="${n}" aria-label="${label}"${ok ? "" : " disabled"}>${sym}</button>`;
+    const ctls = (g, n, len, label) => `<span class="t5-ctl">${ctl(g, "up", n, `Move ${label} up`, n > 0, "↑")}${ctl(g, "down", n, `Move ${label} down`, n < len - 1, "↓")}${ctl(g, "x", n, `Remove ${label}`, true, "×")}</span>`;
+    const roomHint = (len, what) => len >= TOP_N ? "" : `<p class="hint t5-hint">${len ? `Room for ${TOP_N - len} more.` : `Your three favourite ${what}, best first.`} Search above, then tap <b>Top 3</b>.</p>`;
     const drawTop = () => {
       const el = $("#t5");
       if (!el) return;
-      const ctl = (a, n, label, ok, sym) => `<button class="icon-btn" type="button" data-t5="${a}" data-n="${n}" aria-label="${label}"${ok ? "" : " disabled"}>${sym}</button>`;
-      el.innerHTML = (top.length ? `<ol class="t5">${top.map((s, n) => { const i = orRaw(s); return `<li><div class="t5-b">${anyTitle(i)}<span class="small"${lang(i.author)}>${esc(i.author)}</span></div>
-          <span class="t5-ctl">${ctl("up", n, `Move ${esc(i.title)} up`, n > 0, "↑")}${ctl("down", n, `Move ${esc(i.title)} down`, n < top.length - 1, "↓")}${ctl("x", n, `Remove ${esc(i.title)}`, true, "×")}</span></li>`; }).join("")}</ol>` : "")
-        + `<p class="hint t5-hint">${top.length >= 5 ? "Your Top 5 is full." : top.length ? `Room for ${5 - top.length} more. Search above, then tap <b>Top 5</b>.` : "Your five favourite books, best first. Search above, then tap <b>Top 5</b>."} <a href="reader.html#${esc(user.id)}">See it on your profile</a>.</p>`;
+      el.innerHTML = (top.length ? `<ol class="t5">${top.map((s, n) => { const i = orRaw(s); return `<li><div class="t5-b">${anyTitle(i)}<span class="small"${lang(i.author)}>${esc(i.author)}</span></div>${ctls("t5", n, top.length, esc(i.title))}</li>`; }).join("")}</ol>` : "") + roomHint(top.length, "books");
+    };
+    const drawTopA = () => {
+      const el = $("#ta");
+      if (!el) return;
+      el.innerHTML = (topA.length ? `<ol class="t5">${topA.map((id, n) => { const a = authorById(id) || { id, name: id, years: "" }; return `<li><div class="t5-b">${authorLink(a)}<span class="small">${esc(a.years)}</span></div>${ctls("ta", n, topA.length, esc(a.name))}</li>`; }).join("")}</ol>` : "") + roomHint(topA.length, "authors");
     };
     const chip = (i, k, t) => `<button class="btn ghost sm" type="button" data-add="${k}" data-slug="${esc(i.slug)}" aria-pressed="${k === "top" ? top.includes(i.slug) : posOf(i.slug) === k}">${t}</button>`;
+    const authorRow = a => `<li>
+        <div class="find-cv">${avatar(a)}</div>
+        <div class="find-b">
+          <p class="find-t">${authorLink(a)}</p>
+          <p class="small">${[a.years, a.works ? `${a.works} books` : "", a.known ? `known for ${a.known}` : ""].filter(Boolean).map(esc).join(" · ")}${a.site ? " · on PaperSoul" : ""}</p>
+          <div class="find-acts"><button class="btn ghost sm" type="button" data-add-a="${esc(a.id)}" aria-pressed="${topA.includes(a.id)}">Top 3 authors</button><button class="btn ghost sm" type="button" data-books-of="${esc(a.id)}">Their books</button></div>
+        </div>
+      </li>`;
     const drawFind = () => {
       const el = $("#find-list");
       if (!el) return;
-      el.innerHTML = results.map(i => `<li>
+      el.innerHTML = (aResults.length ? `<li class="find-h">Authors</li>${aResults.map(authorRow).join("")}` : "")
+        + (results.length && (aResults.length || booksOf) ? `<li class="find-h"${lang(booksOf)}>${booksOf ? `Books by ${esc(booksOf)}` : "Books"}</li>` : "")
+        + results.map(i => `<li>
           <div class="find-cv">${anyCover(i)}</div>
           <div class="find-b">
             <p class="find-t">${anyTitle(i)}</p>
             <p class="small"${lang(i.author)}>${esc(i.author)}${i.site ? `${i.author ? " · " : ""}on PaperSoul's list` : ""}</p>
-            <div class="find-acts">${chip(i, "top", "Top 5")}${SHELVES.map(([k, t]) => chip(i, k, t)).join("")}</div>
+            <div class="find-acts">${chip(i, "top", "Top 3")}${SHELVES.map(([k, t]) => chip(i, k, t)).join("")}</div>
           </div>
         </li>`).join("");
     };
-    const drawAll = () => { drawNow(); drawGoal(); drawStats(); drawShelves(); drawTop(); drawFind(); };
+    const drawAll = () => { drawNow(); drawGoal(); drawStats(); drawShelves(); drawTop(); drawTopA(); drawFind(); };
 
     /* ----- tabs ----- */
     const showTab = (k, focus) => {
@@ -580,7 +662,7 @@
       $("#panel").setAttribute("aria-labelledby", `tab-${k}`);
       $$("[data-pane]", root).forEach(p => { p.hidden = p.dataset.pane !== k; });
       const fw = $("#find-wrap");
-      if (fw) fw.hidden = !["shelves", "top5"].includes(k);
+      if (fw) fw.hidden = !["shelves", "favs"].includes(k);
       try { history.replaceState(null, "", `#${k}`); } catch {}
     };
     $(".acct-tabs", root).addEventListener("click", e => { const b = e.target.closest("[data-tab]"); if (b) showTab(b.dataset.tab); });
@@ -603,6 +685,16 @@
         st.textContent = del.error || ins.error ? "That didn't save. Please refresh the page and try again." : "Saved.";
       });
       track("top-five-saved");
+    };
+    const saveTopA = () => {
+      const picks = [...topA], st = $("#t5-status");
+      st.textContent = "Saving…";
+      saving = saving.then(async () => {
+        const del = await sb.from("top_authors").delete().eq("user_id", user.id);
+        const ins = !del.error && picks.length ? await sb.from("top_authors").insert(picks.map((author_id, i) => ({ user_id: user.id, place: i + 1, author_id }))) : {};
+        st.textContent = del.error || ins.error ? "That didn't save. Please refresh the page and try again." : "Saved.";
+      });
+      track("top-authors-saved");
     };
     const moveTo = async (slug, k) => {
       const cur = posOf(slug);
@@ -663,7 +755,7 @@
       if (g) { goalEdit = g.dataset.goal === "edit"; drawGoal(); if (goalEdit) $("#goal-n")?.focus(); return; }
       const st = t.closest("[data-shelf-tab]");
       if (st) { shelfTab = st.dataset.shelfTab; drawShelves(); return; }
-      if (t.closest("[data-clear]")) { results = []; drawFind(); $("#find-status").textContent = ""; $("#find-q").value = ""; return; }
+      if (t.closest("[data-clear]")) { results = []; aResults = []; booksOf = ""; drawFind(); $("#find-status").textContent = ""; $("#find-q").value = ""; return; }
 
       const act = t.closest("[data-act]")?.dataset.act;
       if (act === "find") { showTab("shelves"); $("#find-q")?.focus(); $(".acct-tabs", root).scrollIntoView({ behavior: "smooth", block: "start" }); }
@@ -678,7 +770,7 @@
           sb.from("tot_votes").select("pair_key, pick, created_at").eq("user_id", user.id),
           sb.from("month_votes").select("month, book_slug, updated_at").eq("user_id", user.id)
         ]);
-        const data = { email: user.email, joined: user.created_at, profile, ratings: mine, shelves: rows.map(r => ({ book: r.slug, title: orRaw(r.slug).title, shelf: r.k, since: r.at, progress: r.progress, finished: r.done })), top_five: top.map((s, n) => ({ place: n + 1, book: s, title: orRaw(s).title })), this_or_that: tv.data || [], monthly_votes: mv.data || [], exported: new Date().toISOString() };
+        const data = { email: user.email, joined: user.created_at, profile, ratings: mine, shelves: rows.map(r => ({ book: r.slug, title: orRaw(r.slug).title, shelf: r.k, since: r.at, progress: r.progress, finished: r.done })), top_books: top.map((s, n) => ({ place: n + 1, book: s, title: orRaw(s).title })), top_authors: topA.map((id, n) => ({ place: n + 1, author: id, name: authorById(id)?.name || id })), this_or_that: tv.data || [], monthly_votes: mv.data || [], exported: new Date().toISOString() };
         const a = document.createElement("a");
         a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
         a.download = "papersoul-my-data.json";
@@ -688,7 +780,7 @@
       if (act === "signout") { await sb.auth.signOut(); location.href = "index.html"; }
       if (act === "delete") {
         const ast = $("#acct-status");
-        if (!confirm("Delete your PaperSoul account?\n\nYour profile, ratings, reviews, shelves, Top 5 and votes will be removed for good. This can't be undone.")) return;
+        if (!confirm("Delete your PaperSoul account?\n\nYour profile, ratings, reviews, shelves, favourites and votes will be removed for good. This can't be undone.")) return;
         ast.textContent = "Deleting…";
         const { error } = await sb.rpc("delete_my_account");
         if (error) { ast.textContent = `That didn't work. Please write to ${C.email || "us"} and we'll delete it by hand.`; return; }
@@ -723,64 +815,93 @@
       const runSearch = async () => {
         const q = fq.value.trim(), my = ++seq;
         clearTimeout(timer);
-        if (q.length < 2) { results = []; drawFind(); st.textContent = ""; return; }
+        if (q.length < 2) { results = []; aResults = []; booksOf = ""; drawFind(); st.textContent = ""; return; }
         st.textContent = "Searching…";
-        try {
-          const r = await searchBooks(q);
-          if (my !== seq) return; // a newer search is on its way
-          results = r;
-          drawFind();
-          st.innerHTML = r.length ? `${r.length} found <span class="find-credit">· search by ${searchedWith}</span> · <button class="link-btn" type="button" data-clear>Clear</button>` : "Nothing found. Try the author's name, or fewer words.";
-        } catch { if (my === seq) st.textContent = "Search isn't working right now. Please try again in a minute."; }
+        const [ra, rb] = await Promise.allSettled([v5 ? searchAuthors(q) : Promise.resolve([]), searchBooks(q)]);
+        if (my !== seq) return; // a newer search is on its way
+        if (ra.status === "rejected" && rb.status === "rejected") { st.textContent = "Search isn't working right now. Please try again in a minute."; return; }
+        aResults = ra.value || []; results = rb.value || []; booksOf = "";
+        drawFind();
+        const n = aResults.length + results.length;
+        st.innerHTML = n ? `${n} found <span class="find-credit">· search by ${searchedWith || "Open Library"}</span> · <button class="link-btn" type="button" data-clear>Clear</button>` : "Nothing found. Try fewer words, or check the spelling.";
       };
       fq.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(runSearch, fq.value.trim().length < 2 ? 0 : 350); });
       $("#find-form").addEventListener("submit", e => { e.preventDefault(); runSearch(); });
 
-      // choosing a shelf or Top 5 closes the search, so one search adds one book; Undo puts it back
-      const done = (i, where) => {
-        seq++; clearTimeout(timer); results = []; fq.value = ""; drawFind();
-        st.innerHTML = `✓ <b${lang(i.title)}>${esc(i.title)}</b> ${where}. <button class="link-btn" type="button" data-undo>Undo</button>`;
+      // choosing a shelf or a Top 3 closes the search, so one search adds one book; Undo puts it back
+      const done = (label, where) => {
+        seq++; clearTimeout(timer); results = []; aResults = []; booksOf = ""; fq.value = ""; drawFind();
+        st.innerHTML = `✓ <b${lang(label)}>${esc(label)}</b> ${where}. <button class="link-btn" type="button" data-undo>Undo</button>`;
       };
       $("#find-list").addEventListener("click", async e => {
+        const ab = e.target.closest("[data-add-a], [data-books-of]");
+        if (ab) {
+          e.stopPropagation();
+          const a = aResults.find(x => x.id === (ab.dataset.addA || ab.dataset.booksOf));
+          if (!a) return;
+          if (ab.dataset.booksOf) { // swap the results for this author's books
+            const my = ++seq;
+            st.textContent = "Finding their books…";
+            try {
+              const r = await booksByAuthor(a);
+              if (my !== seq) return;
+              results = r; aResults = []; booksOf = a.name;
+              drawFind();
+              st.innerHTML = `${r.length} found · <button class="link-btn" type="button" data-clear>Clear</button>`;
+            } catch { if (my === seq) st.textContent = "That didn't load. Please try again in a minute."; }
+            return;
+          }
+          if (topA.includes(a.id)) { st.textContent = "They're already in your Top 3 authors."; return; }
+          if (topA.length >= TOP_N) { st.textContent = "Your Top 3 authors is full. Remove one first, then add this."; return; }
+          if (!(await keepExtAuthor(a))) { st.textContent = "That didn't save. Please try again."; return; }
+          undo = { topA: [...topA] };
+          topA.push(a.id);
+          drawTopA(); saveTopA();
+          showTab("favs");
+          done(a.name, `added to your Top 3 authors at number ${topA.length}`);
+          return;
+        }
         const b = e.target.closest("[data-add]");
         if (!b) return;
         e.stopPropagation();
         const i = results.find(r => r.slug === b.dataset.slug), k = b.dataset.add;
         if (!i) return;
-        if (k === "top" ? top.includes(i.slug) : posOf(i.slug) === k) { st.textContent = `It's already ${k === "top" ? "in your Top 5" : `on ${SHELVES.find(x => x[0] === k)[1]}`}.`; return; }
-        if (k === "top" && top.length >= 5) { st.textContent = "Your Top 5 is full. Remove one first, then add this."; return; }
+        if (k === "top" ? top.includes(i.slug) : posOf(i.slug) === k) { st.textContent = `It's already ${k === "top" ? "in your Top 3 books" : `on ${SHELVES.find(x => x[0] === k)[1]}`}.`; return; }
+        if (k === "top" && top.length >= TOP_N) { st.textContent = "Your Top 3 books is full. Remove one first, then add this."; return; }
         if (!(await keepExt(i))) { st.textContent = "That didn't save. Please try again."; return; }
         if (k === "top") {
           undo = { top: [...top] };
           top.push(i.slug);
           drawTop(); saveTop();
-          showTab("top5");
-          done(i, `added to your Top 5 at number ${top.length}`);
+          showTab("favs");
+          done(i.title, `added to your Top 3 books at number ${top.length}`);
           return;
         }
         undo = { slug: i.slug, k: posOf(i.slug) };
         shelfTab = k;
         showTab("shelves");
         if (!(await moveTo(i.slug, k))) return; // moveTo has already said it didn't save
-        done(i, `added to ${SHELVES.find(x => x[0] === k)[1]}`);
+        done(i.title, `added to ${SHELVES.find(x => x[0] === k)[1]}`);
       });
       st.addEventListener("click", async e => {
         if (!e.target.closest("[data-undo]") || !undo) return;
         e.stopPropagation();
         const u = undo; undo = null;
         if (u.top) { top = u.top; drawTop(); saveTop(); }
+        else if (u.topA) { topA = u.topA; drawTopA(); saveTopA(); }
         else { if (u.k) shelfTab = u.k; await moveTo(u.slug, u.k); }
         st.textContent = "Undone.";
       });
       $("#shelves").addEventListener("change", e => { const s = e.target.closest("[data-move]"); if (s) moveTo(s.dataset.move, s.value); });
-      $("#t5").addEventListener("click", e => {
-        const b = e.target.closest("[data-t5]");
+      $("[data-pane=favs]").addEventListener("click", e => {
+        const b = e.target.closest("[data-t5], [data-ta]");
         if (!b) return;
-        const n = +b.dataset.n, a = b.dataset.t5;
-        if (a === "x") top.splice(n, 1);
-        else { const m = a === "up" ? n - 1 : n + 1; [top[n], top[m]] = [top[m], top[n]]; }
-        drawTop(); drawFind(); saveTop();
-        $(`[data-t5="${a}"][data-n="${a === "up" ? n - 1 : a === "down" ? n + 1 : n}"]`, $("#t5"))?.focus(); // keep the keyboard where it was
+        const g = b.dataset.t5 ? "t5" : "ta", list = g === "t5" ? top : topA, n = +b.dataset.n, a = b.dataset[g];
+        if (a === "x") list.splice(n, 1);
+        else { const m = a === "up" ? n - 1 : n + 1; [list[n], list[m]] = [list[m], list[n]]; }
+        if (g === "t5") { drawTop(); saveTop(); } else { drawTopA(); saveTopA(); }
+        drawFind();
+        $(`[data-${g}="${a}"][data-n="${a === "up" ? n - 1 : a === "down" ? n + 1 : n}"]`, $(`#${g}`))?.focus(); // keep the keyboard where it was
       });
     }
     const pf = $("#pf"), pst = $("[role=status]", pf);
@@ -906,17 +1027,27 @@
     draw();
   };
 
-  /* ---------- community: the books in most readers' Top 5 ---------- */
+  // a short list of authors: initials, name, and a quiet line under it
+  const authorList = (list, sub) => `<ol class="au-list">${list.map((a, n) => `<li>${avatar(a)}<div>${authorLink(a)}<span class="small">${sub(a, n)}</span></div></li>`).join("")}</ol>`;
+
+  /* ---------- community: the books and authors in most readers' Top 3 ---------- */
   const renderFavs = async () => {
     const sec = $("#favs");
     if (!sec) return;
-    const { data, error } = await sb.from("top_five_stats").select("book_slug, picks").order("picks", { ascending: false }).limit(12);
-    if (error) { sec.hidden = true; return; }
-    await loadExt(data.map(r => r.book_slug));
-    const list = data.filter(r => info(r.book_slug)).slice(0, 5);
-    sec.innerHTML = `<div class="more-h"><h2>Readers' favourites.</h2><a class="link" href="account.html#top5">${user ? "Make your Top 5" : "Sign in to make your Top 5"}</a></div>
-      ${list.length ? `<div class="grid">${list.map((r, i) => card(info(r.book_slug), `In ${r.picks} ${r.picks === 1 ? "reader's" : "readers'"} Top 5`, i)).join("")}</div>`
-        : `<p class="rv-empty">No Top 5 lists yet. Yours could be the first.</p>`}`;
+    const [bs, as] = await Promise.all([
+      sb.from("top_five_stats").select("book_slug, picks").order("picks", { ascending: false }).limit(12),
+      sb.from("top_author_stats").select("author_id, picks").order("picks", { ascending: false }).limit(12)
+    ]);
+    if (bs.error) { sec.hidden = true; return; }
+    await Promise.all([loadExt(bs.data.map(r => r.book_slug)), loadExtAuthors((as.data || []).map(r => r.author_id))]);
+    const books = bs.data.filter(r => info(r.book_slug)).slice(0, 5);
+    const authors = (as.data || []).map(r => ({ ...authorById(r.author_id), picks: r.picks })).filter(a => a.name).slice(0, 5);
+    const readers = n => `In ${n} ${n === 1 ? "reader's" : "readers'"} Top 3`;
+    sec.innerHTML = `<div class="more-h"><h2>Readers' favourites.</h2><a class="link" href="account.html#favs">${user ? "Pick your favourites" : "Sign in to pick yours"}</a></div>
+      ${books.length || authors.length ? `<div class="fav-split${authors.length ? "" : " solo"}">
+        ${books.length ? `<div class="grid">${books.map((r, i) => card(info(r.book_slug), readers(r.picks), i)).join("")}</div>` : ""}
+        ${authors.length ? `<div><p class="small fav-h">Most-loved authors</p>${authorList(authors, a => readers(a.picks))}</div>` : ""}
+      </div>` : `<p class="rv-empty">No favourites picked yet. Yours could be the first.</p>`}`;
     sec.hidden = false;
     reveal(sec);
   };
@@ -927,9 +1058,10 @@
     const id = decodeURIComponent(location.hash.slice(1));
     const missing = () => { root.innerHTML = `<h1>Reader not found.</h1><div class="actions"><a class="btn" href="books.html">See the books</a></div>`; document.title = "Not found | PaperSoul"; };
     if (!/^[0-9a-f-]{36}$/i.test(id)) return missing();
-    const [pf, tf, rt] = await Promise.all([
+    const [pf, tf, ta, rt] = await Promise.all([
       sb.from("profiles").select("*").eq("id", id).maybeSingle(),
       sb.from("top_five").select("place, book_slug").eq("user_id", id).order("place"),
+      sb.from("top_authors").select("place, author_id").eq("user_id", id).order("place"),
       sb.from("ratings").select("book_slug, stars, review, updated_at").eq("user_id", id).order("updated_at", { ascending: false }).limit(100)
     ]);
     if (decodeURIComponent(location.hash.slice(1)) !== id) return; // moved on meanwhile
@@ -940,8 +1072,9 @@
       root.innerHTML = `<p class="crumbs">Reader</p><h1${lang(who)}>${esc(who)}</h1><p class="lede">This reader keeps their profile private.</p><div class="actions"><a class="btn ghost" href="books.html">See the books</a></div>`;
       return;
     }
-    await loadExt((tf.data || []).map(r => r.book_slug));
-    const top = (tf.data || []).filter(r => info(r.book_slug)), rated = (rt.data || []).filter(r => bookOf(r.book_slug));
+    await Promise.all([loadExt((tf.data || []).map(r => r.book_slug)), loadExtAuthors((ta.data || []).map(r => r.author_id))]);
+    const topA = (ta.data || []).map(r => authorById(r.author_id)).filter(Boolean).slice(0, TOP_N);
+    const top = (tf.data || []).filter(r => info(r.book_slug)).slice(0, TOP_N), rated = (rt.data || []).filter(r => bookOf(r.book_slug));
     document.title = `${who} | PaperSoul`;
     root.innerHTML = `
       <p class="crumbs">Reader${me ? (pf.data.is_private ? " · your profile is private, so only you see this" : " · this is how others see you") : ""}</p>
@@ -950,9 +1083,11 @@
       <p class="small reader-since">Reading with PaperSoul since ${new Date(pf.data.created_at).toLocaleDateString("en-IN", { month: "long", year: "numeric" })}</p>
       ${me ? `<div class="actions"><a class="btn ghost" href="account.html">Edit your profile</a></div>` : ""}
       <section class="sec">
-        <div class="more-h"><h2>Top 5.</h2>${me ? `<a class="link" href="account.html#top5">Change it</a>` : ""}</div>
-        ${top.length ? `<div class="grid">${top.map((r, i) => { const b = info(r.book_slug); return card(b, `No. ${i + 1}${b.author ? ` · <span${lang(b.author)}>${esc(b.author)}</span>` : ""}`, i); }).join("")}</div>`
-          : `<p class="rv-empty">${me ? "You haven't picked your Top 5 yet." : "No Top 5 yet."}</p>`}
+        <div class="more-h"><h2>Favourites.</h2>${me ? `<a class="link" href="account.html#favs">Change them</a>` : ""}</div>
+        ${top.length || topA.length ? `<div class="fav-split${topA.length ? "" : " solo"}">
+          ${top.length ? `<div><p class="small fav-h">Top 3 books</p><div class="grid fav-books">${top.map((r, i) => { const b = info(r.book_slug); return card(b, `No. ${i + 1}${b.author ? ` · <span${lang(b.author)}>${esc(b.author)}</span>` : ""}`, i); }).join("")}</div></div>` : ""}
+          ${topA.length ? `<div><p class="small fav-h">Top 3 authors</p>${authorList(topA, (a, n) => `No. ${n + 1}${a.years ? ` · ${esc(a.years)}` : ""}`)}</div>` : ""}
+        </div>` : `<p class="rv-empty">${me ? "You haven't picked your favourites yet." : "No favourites yet."}</p>`}
       </section>
       <section class="sec">
         <div class="more-h"><h2>Ratings.</h2><span class="small">${rated.length} ${rated.length === 1 ? "book" : "books"}</span></div>

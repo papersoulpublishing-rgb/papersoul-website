@@ -15,9 +15,10 @@ The code is already on the site and stays hidden until steps 1–5 are done. It 
 2. Open `supabase/schema.sql` from this folder, copy all of it, paste it in, and click **Run**.
 3. It should say "Success. No rows returned."
 
-4. Click **New query** again, paste all of `supabase/2-shelves-top5-votes.sql`, and click **Run**. It adds shelves, Top 5 and the votes. Until it has run, those features stay hidden.
-5. Do the same once more with `supabase/3-any-book.sql`. It lets readers add any book, found through Open Library, to their Top 5 and shelves.
+4. Click **New query** again, paste all of `supabase/2-shelves-top5-votes.sql`, and click **Run**. It adds shelves, favourites and the votes. Until it has run, those features stay hidden.
+5. Do the same once more with `supabase/3-any-book.sql`. It lets readers add any book, found through Open Library, to their favourites and shelves.
 6. And once more with `supabase/4-progress-goal-private.sql`, for reading progress, the yearly goal and private profiles.
+7. And `supabase/5-top3-authors.sql`, which turns favourites into Top 3 books and Top 3 authors.
 
 ## 3. Tell Supabase where the site lives
 Open **Authentication → URL Configuration**.
