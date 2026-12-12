@@ -75,10 +75,10 @@
   const r2card = slug => `<span class="r2 card" data-r2="b:${esc(slug)}" hidden></span>`;
   // The cover opens the book in place; the title goes to its page.
   const coverLink = b => `<a class="cv-link" data-open href="book.html#${esc(b.slug)}" aria-label="${esc(b.title)}">${cover(b)}</a>`;
-  const item = (b, i = 0) => {
+  const item = (b, i = 0, trend = false) => {
     const a = authorOf(b);
     return `<article data-reveal style="--i:${i % 4}">${coverLink(b)}
-      <div class="cap"><div>${b.ours ? `<em class="ours-tag">By PaperSoul</em>` : ""}<a href="book.html#${esc(b.slug)}"${lang(b.title)}>${esc(b.title)}</a><span${lang(a?.name)}>${esc(a?.name || "")}</span>${r2card(b.slug)}</div>${heart(b)}</div></article>`;
+      <div class="cap"><div>${trend ? `<em class="ours-tag">Trending</em>` : b.ours ? `<em class="ours-tag">By PaperSoul</em>` : ""}<a href="book.html#${esc(b.slug)}"${lang(b.title)}>${esc(b.title)}</a><span${lang(a?.name)}>${esc(a?.name || "")}</span>${r2card(b.slug)}</div>${heart(b)}</div></article>`;
   };
   // A title page under a hinged cover
   const opener = (b, id = "") => {
@@ -121,7 +121,7 @@
     </div>`;
   const bookShare = b => {
     const a = authorOf(b), by = a ? ` by ${a.name}` : "";
-    const text = b.ours ? `"${b.title}"${by}, published by PaperSoul.` : `"${b.title}"${by}, one of PaperSoul's reads for ${fill.when}.`;
+    const text = b.ours ? `"${b.title}"${by}, published by PaperSoul.` : `"${b.title}"${by}, on PaperSoul.`;
     return shareBar(`${SITE}book.html#${b.slug}`, text, "Share this book");
   };
 
@@ -239,8 +239,13 @@
     }
   }
 
+  // the three Trending books; PaperSoul's picks, Hindi and English in turn, until readers' adds are known
+  const pickOrder = (() => { const h = D.books.filter(b => !b.ours && b.lang === "Hindi"), e = D.books.filter(b => !b.ours && b.lang !== "Hindi"), out = []; for (let i = 0; i < Math.max(h.length, e.length); i++) { if (h[i]) out.push(h[i]); if (e[i]) out.push(e[i]); } return out; })();
+  let trendHtml = pickOrder.slice(0, 3).map((b, i) => item(b, i, true)).join("");
+  const setTrending = h => { trendHtml = h; const el = $("#trend-grid"); if (el) { el.innerHTML = h; $$("[data-reveal]", el).forEach(x => x.classList.add("in")); } };
+
   if (page === "books") {
-    const root = $("#catalogue"), langs = $("#langs");
+    const root = $("#catalogue");
     const ours = D.books.filter(b => b.ours), reads = D.books.filter(b => !b.ours);
     // PaperSoul's own books: a highlighted card, not a plain cover
     const feature = b => {
@@ -259,13 +264,20 @@
         </div>
       </article>`;
     };
-    const group = l => {
-      const bs = reads.filter(b => b.lang === l);
-      return bs.length ? `<section class="group">
-        <div class="group-h"><h3>${l === "Hindi" ? `Hindi <span lang="hi">हिंदी</span>` : "English"}</h3><span class="small">${bs.length} reads · chosen by PaperSoul, published by others</span></div>
-        <div class="grid">${bs.map(item).join("")}</div>
-      </section>` : "";
+    // PaperSoul's own book, small: a quiet strip under Trending, not a whole section
+    const strip = b => {
+      const a = authorOf(b);
+      return `<a class="ours-strip" href="book.html#${esc(b.slug)}" data-reveal>
+        <span class="os-cv" aria-hidden="true">${cover(b)}</span>
+        <span class="os-b"><em class="ours-tag">New from PaperSoul</em><b${lang(b.title)}>${esc(b.title)}</b>${a ? `<span${lang(a.name)}>${esc(a.name)}</span>` : ""}</span>
+        <span class="os-go">Open the book <span aria-hidden="true">→</span></span>
+      </a>`;
     };
+    // Trending: the three books readers added most. account.js fills it in; until then, three of PaperSoul's picks.
+    const trending = () => `<section class="group" aria-labelledby="trend-h">
+        <div class="group-h"><h3 id="trend-h">Trending.</h3><span class="small">Most added by PaperSoul readers · published by others</span></div>
+        <div class="grid fav-books trend-grid" id="trend-grid">${trendHtml}</div>
+      </section>`;
     const myList = () => {
       const bs = getList().map(s => D.books.find(b => b.slug === s)).filter(Boolean);
       return bs.length ? `<section class="group">
@@ -275,21 +287,18 @@
     };
     const countEl = $("[data-list-count]");
     const count = () => { if (countEl) { const n = getList().length; countEl.textContent = n ? n : ""; } };
-    let view = location.hash === "#my-list" ? "list" : "all", pick = "Hindi";
+    let view = location.hash === "#my-list" ? "list" : "all";
     const render = () => {
       count();
       root.innerHTML = view === "ours"
         ? `<div class="ours-list">${ours.map(feature).join("")}</div>`
         : view === "list" ? myList()
-        : `${ours.length ? `<div class="ours-list">${ours.map(feature).join("")}</div>` : ""}${group(pick)}`;
-      langs.hidden = view !== "all";
+        : `${trending()}${ours.map(strip).join("")}`;
       $$("[data-view]").forEach(x => x.setAttribute("aria-pressed", x.dataset.view === view));
-      $$("[data-lang]").forEach(x => x.setAttribute("aria-pressed", x.dataset.lang === pick));
       if (first) { reveal(root); first = false; } else $$("[data-reveal]", root).forEach(el => el.classList.add("in")); // tab switches show at once
     };
     let first = true;
     $$("[data-view]").forEach(x => x.addEventListener("click", () => { view = x.dataset.view; render(); }));
-    $$("[data-lang]").forEach(x => x.addEventListener("click", () => { pick = x.dataset.lang; render(); }));
     addEventListener("ps-list", () => { if (view === "list") render(); else count(); });
     render();
   }
@@ -442,7 +451,7 @@
           <div class="r2 full" data-r2="a:${esc(a.slug)}" hidden></div>
           <div class="prose" style="margin-top:40px">${(a.bio || []).map(p => `<p>${esc(p)}</p>`).join("")}</div>
         </div>
-        ${works.length ? `<section class="sec"><div class="more-h"><h2>${works.every(w => w.ours) ? "Published by PaperSoul." : "In this month's reads."}</h2></div><div class="grid">${works.map(item).join("")}</div></section>` : ""}`;
+        ${works.length ? `<section class="sec"><div class="more-h"><h2>${works.every(w => w.ours) ? "Published by PaperSoul." : "On PaperSoul."}</h2></div><div class="grid">${works.map(item).join("")}</div></section>` : ""}`;
       reveal(root);
       scrollTo({ top: 0, behavior: "instant" });
     };
@@ -573,7 +582,7 @@
     }
   });
   /* ---------- accounts: loaded only once Supabase is set in config.js ---------- */
-  window.PS = { D, esc, lang, authorOf, track, getList, LIST, cover, coverLink, reveal, year, lineupMonth: fill.when };
+  window.PS = { D, esc, lang, authorOf, track, getList, LIST, cover, coverLink, reveal, year, item, setTrending, pickOrder, lineupMonth: fill.when };
   if (C.supabaseUrl && C.supabaseKey) {
     const s = document.createElement("script");
     s.src = "assets/js/account.js";

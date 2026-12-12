@@ -85,8 +85,8 @@
   const hasPage = s => !/^gb-/.test(s);
   const anyTitle = i => i.site ? titleLink(i.slug) : hasPage(i.slug) ? `<a href="book.html#${esc(i.slug)}"${lang(i.title)}>${esc(i.title)}</a>` : `<span class="ext-t"${lang(i.title)}>${esc(i.title)}</span>`;
   const r2card = (k, id) => `<span class="r2 card" data-r2="${k}:${esc(id)}" hidden></span>`;
-  const card = (i, sub, n) => `<article data-reveal style="--i:${n % 4}">${i.site ? coverLink(i.site) : hasPage(i.slug) ? `<a class="cv-link" href="book.html#${esc(i.slug)}" aria-label="${esc(i.title)}">${anyCover(i)}</a>` : `<div class="cv-link">${anyCover(i)}</div>`}
-      <div class="cap"><div>${i.site || hasPage(i.slug) ? `<a href="book.html#${esc(i.slug)}"${lang(i.title)}>${esc(i.title)}</a>` : `<b class="cap-t"${lang(i.title)}>${esc(i.title)}</b>`}<span>${sub}</span>${r2card("b", i.slug)}</div></div></article>`;
+  const card = (i, sub, n, tag = "") => `<article data-reveal style="--i:${n % 4}">${i.site ? coverLink(i.site) : hasPage(i.slug) ? `<a class="cv-link" href="book.html#${esc(i.slug)}" aria-label="${esc(i.title)}">${anyCover(i)}</a>` : `<div class="cv-link">${anyCover(i)}</div>`}
+      <div class="cap"><div>${tag ? `<em class="ours-tag">${tag}</em>` : ""}${i.site || hasPage(i.slug) ? `<a href="book.html#${esc(i.slug)}"${lang(i.title)}>${esc(i.title)}</a>` : `<b class="cap-t"${lang(i.title)}>${esc(i.title)}</b>`}<span>${sub}</span>${r2card("b", i.slug)}</div></div></article>`;
   // Open Library needs no key. Google Books is used first only once a key is set in config.js (googleBooksKey).
   const EXT_ID = /^(gb-[A-Za-z0-9_-]{4,40}|ol-OL[0-9]{1,12}W)$/, EXT_COVER = /^https:\/\/(books\.google(usercontent)?\.com|covers\.openlibrary\.org)\//;
   const fromOpenLibrary = async (q, by = "q") => {
@@ -614,8 +614,8 @@
       <div class="acct-panel" id="panel" role="tabpanel">
         ${extras ? `<div class="find" id="find-wrap">
           <form class="find-form" id="find-form" role="search" novalidate>
-            <label class="sr" for="find-q">Search for any book or author</label>
-            <div class="si-row"><input id="find-q" type="search" maxlength="120" placeholder="Search any book or author" autocomplete="off"><button class="btn" type="submit">Search</button></div>
+            <label class="sr" for="find-q">Search books &amp; authors</label>
+            <div class="si-row"><input id="find-q" type="search" maxlength="120" placeholder="Search books &amp; authors" autocomplete="off"><button class="btn" type="submit">Search</button></div>
           </form>
           <p class="status" role="status" id="find-status"></p>
           <ul class="find-list" id="find-list"></ul>
@@ -803,7 +803,7 @@
       if (fw) fw.hidden = !["shelves", "tbooks", "tauthors", "ratings"].includes(k);
       const fq = $("#find-q");
       if (fq) {
-        const ph = { tbooks: "Search any book", tauthors: "Search any author", ratings: "Search any book or author to rate" }[k] || "Search any book or author";
+        const ph = { tbooks: "Search books", tauthors: "Search authors" }[k] || "Search books & authors";
         fq.placeholder = ph; $("label[for=find-q]").textContent = ph;
       }
       const tb = $(`[data-tab="${k}"]`, root), bar = $(".acct-tabs", root);
@@ -1244,6 +1244,19 @@
     st.addEventListener("click", e => { if (e.target.closest("[data-bclear]")) { fq.value = ""; clear(); fq.focus(); } });
   };
 
+  /* ---------- Books & Authors page: Trending, the three books readers added most ---------- */
+  const renderTrending = async () => {
+    if (!$("#catalogue") || !P.setTrending) return;
+    const { data, error } = await sb.from("trending_books").select("book_slug, recent, readers")
+      .order("recent", { ascending: false }).order("readers", { ascending: false }).limit(15);
+    if (error) return; // keep PaperSoul's picks
+    const rows = data.filter(r => !bookOf(r.book_slug)?.ours && hasPage(r.book_slug));
+    await loadExt(rows.map(r => r.book_slug));
+    const picks = rows.map(r => r.book_slug).filter(info).slice(0, 3);
+    for (const b of P.pickOrder) { if (picks.length >= 3) break; if (!picks.includes(b.slug)) picks.push(b.slug); } // too few adds yet: picks fill in
+    P.setTrending(picks.map((s, n) => { const b = bookOf(s), i = info(s); return b ? P.item(b, n, true) : card(i, `<span${lang(i.author)}>${esc(i.author)}</span>`, n, "Trending"); }).join(""));
+  };
+
   /* ---------- a reader's public profile ---------- */
   const readerPage = async () => {
     const root = $("#reader");
@@ -1304,7 +1317,7 @@
     else if (page === "account") accountPage();
     else if (page === "book") renderBook();
     else if (page === "reader") readerPage();
-    else if (page === "books") booksSearch();
+    else if (page === "books") { booksSearch(); renderTrending(); }
     else if (page === "community") { renderVote(); renderTot(); renderFavs(); }
   };
   const { data: { session } } = await sb.auth.getSession();
