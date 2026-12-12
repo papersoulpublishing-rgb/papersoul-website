@@ -475,8 +475,8 @@
     const shelfK = k => k === "reading" || k === "finished";
     const orRaw = s => info(s) || { slug: s, title: s, author: "" };
     const profileUrl = `${location.origin}${location.pathname.replace(/[^/]*$/, "")}reader.html#${user.id}`;
-    const TABS = [...(extras ? [["shelves", "Shelves"], ["favs", "Favourites"]] : []), ["ratings", "Ratings"], ["settings", "Settings"]];
-    const asked = location.hash.slice(1) === "top5" ? "favs" : location.hash.slice(1); // old links said #top5
+    const TABS = [...(extras ? [["shelves", "Shelves"], ["tbooks", "Top 3 books"]] : []), ...(extras && v5 ? [["tauthors", "Top 3 authors"]] : []), ["ratings", "Ratings"], ["settings", "Settings"]];
+    const asked = { top5: "tbooks", favs: "tbooks" }[location.hash.slice(1)] || location.hash.slice(1); // older links said #top5 or #favs
     let tab = TABS.some(t => t[0] === asked) ? asked : TABS[0][0];
     let shelfTab = count("reading") ? "reading" : "want", nowAt = 0, editing = false, goalEdit = false, nowMsg = "";
 
@@ -501,14 +501,16 @@
           <ul class="find-list" id="find-list"></ul>
         </div>
         <div data-pane="shelves"><div id="shelves"></div></div>
-        <div data-pane="favs">
-          <div class="favs-grid">
-            <div><h2 class="pane-t">Top 3 books</h2><div id="t5"></div></div>
-            ${v5 ? `<div><h2 class="pane-t">Top 3 authors</h2><div id="ta"></div></div>` : ""}
-          </div>
+        <div data-pane="tbooks" class="fav-pane">
+          <div id="t5"></div>
           <p class="status" role="status" id="t5-status"></p>
           <p class="small favs-note">Shown on <a href="reader.html#${esc(user.id)}">your profile</a>${v4 && profile.is_private ? ", which is private" : ""}.</p>
-        </div>` : ""}
+        </div>
+        ${v5 ? `<div data-pane="tauthors" class="fav-pane">
+          <div id="ta"></div>
+          <p class="status" role="status" id="ta-status"></p>
+          <p class="small favs-note">Shown on <a href="reader.html#${esc(user.id)}">your profile</a>${v4 && profile.is_private ? ", which is private" : ""}.</p>
+        </div>` : ""}` : ""}
         <div data-pane="ratings">
           ${mine.length ? `<ul class="my-ratings">${mine.map(r => { const b = bookOf(r.book_slug); return `<li><a href="book.html#${esc(r.book_slug)}"${lang(b?.title)}>${esc(b?.title || r.book_slug)}</a>${starRow(r.stars)}<time class="small">${when(r.updated_at)}</time></li>`; }).join("")}</ul>` : `<p class="rv-empty">Nothing rated yet. Open any book on PaperSoul and give it stars.</p>`}
         </div>
@@ -662,9 +664,23 @@
       $("#panel").setAttribute("aria-labelledby", `tab-${k}`);
       $$("[data-pane]", root).forEach(p => { p.hidden = p.dataset.pane !== k; });
       const fw = $("#find-wrap");
-      if (fw) fw.hidden = !["shelves", "favs"].includes(k);
+      if (fw) fw.hidden = !["shelves", "tbooks", "tauthors"].includes(k);
+      const fq = $("#find-q");
+      if (fq) {
+        const ph = { tbooks: "Search any book", tauthors: "Search any author" }[k] || "Search any book or author";
+        fq.placeholder = ph; $("label[for=find-q]").textContent = ph;
+      }
+      const tb = $(`[data-tab="${k}"]`, root), bar = $(".acct-tabs", root);
+      if (tb && bar.scrollWidth > bar.clientWidth) bar.scrollTo({ left: tb.offsetLeft - (bar.clientWidth - tb.offsetWidth) / 2, behavior: "smooth" });
+      onTab();
       try { history.replaceState(null, "", `#${k}`); } catch {}
     };
+    let onTab = () => {}; // the search sets this, to redo a search when the tab changes what it looks for
+    const tabBar = $(".acct-tabs", root);
+    const edge = () => tabBar.classList.toggle("more", tabBar.scrollLeft + tabBar.clientWidth < tabBar.scrollWidth - 2);
+    tabBar.addEventListener("scroll", edge, { passive: true });
+    addEventListener("resize", edge);
+    requestAnimationFrame(edge);
     $(".acct-tabs", root).addEventListener("click", e => { const b = e.target.closest("[data-tab]"); if (b) showTab(b.dataset.tab); });
     $(".acct-tabs", root).addEventListener("keydown", e => {
       if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
@@ -687,7 +703,7 @@
       track("top-five-saved");
     };
     const saveTopA = () => {
-      const picks = [...topA], st = $("#t5-status");
+      const picks = [...topA], st = $("#ta-status");
       st.textContent = "Saving…";
       saving = saving.then(async () => {
         const del = await sb.from("top_authors").delete().eq("user_id", user.id);
@@ -817,13 +833,21 @@
         clearTimeout(timer);
         if (q.length < 2) { results = []; aResults = []; booksOf = ""; drawFind(); st.textContent = ""; return; }
         st.textContent = "Searching…";
-        const [ra, rb] = await Promise.allSettled([v5 ? searchAuthors(q) : Promise.resolve([]), searchBooks(q)]);
+        // each tab looks for its own kind: books, authors, or both on Shelves
+        const [ra, rb] = await Promise.allSettled([v5 && tab !== "tbooks" ? searchAuthors(q) : Promise.resolve([]), tab !== "tauthors" ? searchBooks(q) : Promise.resolve([])]);
         if (my !== seq) return; // a newer search is on its way
         if (ra.status === "rejected" && rb.status === "rejected") { st.textContent = "Search isn't working right now. Please try again in a minute."; return; }
         aResults = ra.value || []; results = rb.value || []; booksOf = "";
         drawFind();
         const n = aResults.length + results.length;
         st.innerHTML = n ? `${n} found <span class="find-credit">· search by ${searchedWith || "Open Library"}</span> · <button class="link-btn" type="button" data-clear>Clear</button>` : "Nothing found. Try fewer words, or check the spelling.";
+      };
+      let lastMode = tab;
+      onTab = () => {
+        if (tab === lastMode || !["shelves", "tbooks", "tauthors"].includes(tab)) return;
+        lastMode = tab;
+        if (fq.value.trim().length >= 2) runSearch();
+        else { results = []; aResults = []; booksOf = ""; drawFind(); }
       };
       fq.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(runSearch, fq.value.trim().length < 2 ? 0 : 350); });
       $("#find-form").addEventListener("submit", e => { e.preventDefault(); runSearch(); });
@@ -857,7 +881,7 @@
           undo = { topA: [...topA] };
           topA.push(a.id);
           drawTopA(); saveTopA();
-          showTab("favs");
+          showTab("tauthors");
           done(a.name, `added to your Top 3 authors at number ${topA.length}`);
           return;
         }
@@ -873,7 +897,7 @@
           undo = { top: [...top] };
           top.push(i.slug);
           drawTop(); saveTop();
-          showTab("favs");
+          showTab("tbooks");
           done(i.title, `added to your Top 3 books at number ${top.length}`);
           return;
         }
@@ -893,7 +917,7 @@
         st.textContent = "Undone.";
       });
       $("#shelves").addEventListener("change", e => { const s = e.target.closest("[data-move]"); if (s) moveTo(s.dataset.move, s.value); });
-      $("[data-pane=favs]").addEventListener("click", e => {
+      const favClick = e => {
         const b = e.target.closest("[data-t5], [data-ta]");
         if (!b) return;
         const g = b.dataset.t5 ? "t5" : "ta", list = g === "t5" ? top : topA, n = +b.dataset.n, a = b.dataset[g];
@@ -902,7 +926,8 @@
         if (g === "t5") { drawTop(); saveTop(); } else { drawTopA(); saveTopA(); }
         drawFind();
         $(`[data-${g}="${a}"][data-n="${a === "up" ? n - 1 : a === "down" ? n + 1 : n}"]`, $(`#${g}`))?.focus(); // keep the keyboard where it was
-      });
+      };
+      root.querySelectorAll(".fav-pane").forEach(p => p.addEventListener("click", favClick));
     }
     const pf = $("#pf"), pst = $("[role=status]", pf);
     pf.addEventListener("submit", async e => {
@@ -1043,7 +1068,7 @@
     const books = bs.data.filter(r => info(r.book_slug)).slice(0, 5);
     const authors = (as.data || []).map(r => ({ ...authorById(r.author_id), picks: r.picks })).filter(a => a.name).slice(0, 5);
     const readers = n => `In ${n} ${n === 1 ? "reader's" : "readers'"} Top 3`;
-    sec.innerHTML = `<div class="more-h"><h2>Readers' favourites.</h2><a class="link" href="account.html#favs">${user ? "Pick your favourites" : "Sign in to pick yours"}</a></div>
+    sec.innerHTML = `<div class="more-h"><h2>Readers' favourites.</h2><a class="link" href="account.html#tbooks">${user ? "Pick your favourites" : "Sign in to pick yours"}</a></div>
       ${books.length || authors.length ? `<div class="fav-split${authors.length ? "" : " solo"}">
         ${books.length ? `<div class="grid">${books.map((r, i) => card(info(r.book_slug), readers(r.picks), i)).join("")}</div>` : ""}
         ${authors.length ? `<div><p class="small fav-h">Most-loved authors</p>${authorList(authors, a => readers(a.picks))}</div>` : ""}
@@ -1083,7 +1108,7 @@
       <p class="small reader-since">Reading with PaperSoul since ${new Date(pf.data.created_at).toLocaleDateString("en-IN", { month: "long", year: "numeric" })}</p>
       ${me ? `<div class="actions"><a class="btn ghost" href="account.html">Edit your profile</a></div>` : ""}
       <section class="sec">
-        <div class="more-h"><h2>Favourites.</h2>${me ? `<a class="link" href="account.html#favs">Change them</a>` : ""}</div>
+        <div class="more-h"><h2>Favourites.</h2>${me ? `<a class="link" href="account.html#tbooks">Change them</a>` : ""}</div>
         ${top.length || topA.length ? `<div class="fav-split${topA.length ? "" : " solo"}">
           ${top.length ? `<div><p class="small fav-h">Top 3 books</p><div class="grid fav-books">${top.map((r, i) => { const b = info(r.book_slug); return card(b, `No. ${i + 1}${b.author ? ` · <span${lang(b.author)}>${esc(b.author)}</span>` : ""}`, i); }).join("")}</div></div>` : ""}
           ${topA.length ? `<div><p class="small fav-h">Top 3 authors</p>${authorList(topA, (a, n) => `No. ${n + 1}${a.years ? ` · ${esc(a.years)}` : ""}`)}</div>` : ""}
