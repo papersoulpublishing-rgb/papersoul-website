@@ -24,6 +24,10 @@ window.PS_CONFIG = {
   supabaseUrl: "https://nfyfbmbfuydrsfrkllzu.supabase.co",
   supabaseKey: "sb_publishable_0pbqC6gse3GTQOFM62k5Hg_xiel6qqY",
 
+  // Google Books API key (optional, free, from console.cloud.google.com). Book search uses Open Library without it;
+  // with it, Google Books is asked first, which finds more Hindi books. Restrict the key to papersoul.biz.
+  googleBooksKey: "",
+
   // Any other form service (optional, advanced). Leave "".
   formEndpoint: "",
 
