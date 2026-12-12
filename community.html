@@ -27,15 +27,32 @@
 <div data-component="header"></div>
 
 <main id="main">
-<section class="page compact wrap pub-hero">
+<section class="page compact wrap pub-hero solo">
     <div data-reveal>
       <h1>Read <em>together</em>.</h1>
       <p class="hero-sub">A home for readers, writers and poets.</p>
       <p class="intro">Talk about books, share your writing, and find your next read. Any language, any level. Everyone is welcome.</p>
       <div class="actions">
-        <a class="btn" data-social="discord" href="#" target="_blank" rel="noopener">Join on Discord</a>
-        <a class="btn ghost" href="#places">See all places</a>
+        <a class="btn" href="#vote">Vote for the book of the month</a>
+        <a class="btn ghost" href="#places">Where we meet</a>
       </div>
+    </div>
+  </section>
+
+  <section class="sec wrap" id="vote" hidden></section>
+  <section class="sec wrap" id="favs" hidden></section>
+
+  <div class="wrap">
+    <a class="ideas-strip" href="mailto:papersoulpublishing@gmail.com?subject=An%20idea%20for%20the%20PaperSoul%20community" data-reveal>
+      <span><b>We're still brainstorming.</b> What would you love to see in the PaperSoul community? Send us your ideas.</span>
+      <span class="os-go">Send an idea <span aria-hidden="true">→</span></span>
+    </a>
+  </div>
+
+  <section class="sec wrap split top">
+    <div data-reveal>
+      <h2>Write with us.</h2>
+      <p class="lede">A new prompt every month. Write in any language, then share it where we meet.</p>
     </div>
     <aside class="mail-card prompt-hero" data-reveal style="--i:1">
       <p class="small">This month's prompt</p>
@@ -45,10 +62,6 @@
       <div data-share="community.html" data-label="Pass the prompt on" data-text="This month's PaperSoul writing prompt: Write about a letter that was never sent."></div>
     </aside>
   </section>
-
-  <section class="sec wrap" id="vote" hidden></section>
-  <section class="sec wrap" id="tot" hidden></section>
-  <section class="sec wrap" id="favs" hidden></section>
 
   <section class="sec wrap" id="places">
     <h2 data-reveal>Find us here.</h2>

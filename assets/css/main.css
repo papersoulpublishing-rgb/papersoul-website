@@ -925,3 +925,12 @@ button.tot-side:hover, a.tot-side:hover { transform: translateY(-4px); border-co
 .qz-nudge a { color: var(--accent); font-weight: 500; }
 .qz-res .actions { margin-top: 18px; }
 @media (max-width: 600px) { .qz-top li { grid-template-columns: 52px minmax(0, 1fr) auto; gap: 14px; } .qz-t { font-size: 17px; } }
+
+/* Community: a quiet note that we're still shaping it */
+.ideas-strip { display: flex; align-items: center; justify-content: space-between; gap: 16px 24px; margin-top: clamp(48px, 6vw, 80px); padding: 18px 22px; border: 1px solid #dfe2cc; border-radius: 16px; background: var(--tint); color: var(--ink); font: 400 15px/1.5 var(--sans); text-decoration: none; transition: border-color .25s, transform .25s var(--ease); }
+.ideas-strip:hover { border-color: var(--leaf); transform: translateY(-2px); }
+.ideas-strip b { font-weight: 500; }
+@media (max-width: 640px) { .ideas-strip { flex-direction: column; align-items: flex-start; } }
+.pub-hero.solo { grid-template-columns: 1fr; }
+.ideas-strip .os-go { font-size: 14px; }
+.ideas-strip .os-go span { font-size: inherit; }

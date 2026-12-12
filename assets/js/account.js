@@ -61,6 +61,16 @@
     return out;
   };
   const pct = (n, all) => all ? Math.round(n / all * 100) : 0;
+  // the book-of-the-month vote: five of PaperSoul's picks, Hindi and English mixed, the same for everyone that month
+  const monthFive = mk => {
+    let h = 2166136261;
+    for (const c of mk) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+    const rnd = () => { h = Math.imul(h ^ h >>> 15, 2246822507); h = Math.imul(h ^ h >>> 13, 3266489909); return ((h ^= h >>> 16) >>> 0) / 4294967296; };
+    const mix = l => { const a = [...l]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+    const hi = mix(reads.filter(b => b.lang === "Hindi")), en = mix(reads.filter(b => b.lang !== "Hindi"));
+    const nh = +mk.slice(-2) % 2 ? 3 : 2; // 3 Hindi and 2 English one month, the other way round the next
+    return [...hi.slice(0, nh), ...en.slice(0, 5 - nh)];
+  };
 
   /* ---------- any book: PaperSoul's own list first, then Open Library or Google Books ---------- */
   const isExt = s => /^(gb|ol)-/.test(s);
@@ -1097,7 +1107,10 @@
     const votes = Object.fromEntries(st.data.map(r => [r.book_slug, r.votes]));
     let mine = my.data?.book_slug || "", busy = false;
     // most votes first; the order then stays put while people vote
-    const order = [...reads].sort((x, y) => (votes[y.slug] || 0) - (votes[x.slug] || 0));
+    const five = monthFive(mk), inFive = new Set(five.map(b => b.slug));
+    Object.keys(votes).forEach(s => { if (!inFive.has(s)) delete votes[s]; }); // only this month's five count
+    if (mine && !inFive.has(mine)) mine = "";
+    const order = [...five].sort((x, y) => (votes[y.slug] || 0) - (votes[x.slug] || 0));
     const draw = () => {
       const all = Object.values(votes).reduce((s, n) => s + n, 0), top = Math.max(1, ...Object.values(votes));
       sec.innerHTML = `<div class="more-h"><h2>Book of the month.</h2><span class="small">${all} ${all === 1 ? "vote" : "votes"} so far</span></div>
@@ -1203,12 +1216,12 @@
     ]);
     if (bs.error) { sec.hidden = true; return; }
     await Promise.all([loadExt(bs.data.map(r => r.book_slug)), loadExtAuthors((as.data || []).map(r => r.author_id))]);
-    const books = bs.data.filter(r => info(r.book_slug)).slice(0, 5);
-    const authors = (as.data || []).map(r => ({ ...authorById(r.author_id), picks: r.picks })).filter(a => a.name).slice(0, 5);
+    const books = bs.data.filter(r => info(r.book_slug)).slice(0, 3);
+    const authors = (as.data || []).map(r => ({ ...authorById(r.author_id), picks: r.picks })).filter(a => a.name).slice(0, 3);
     const readers = n => `In ${n} ${n === 1 ? "reader's" : "readers'"} Top 3`;
     sec.innerHTML = `<div class="more-h"><h2>Readers' favourites.</h2><a class="link" href="account.html#tbooks">${user ? "Pick your favourites" : "Sign in to pick yours"}</a></div>
       ${books.length || authors.length ? `<div class="fav-split${authors.length ? "" : " solo"}">
-        ${books.length ? `<div class="grid">${books.map((r, i) => card(info(r.book_slug), readers(r.picks), i)).join("")}</div>` : ""}
+        ${books.length ? `<div><p class="small fav-h">Most-loved books</p><div class="grid fav-books">${books.map((r, i) => card(info(r.book_slug), readers(r.picks), i)).join("")}</div></div>` : ""}
         ${authors.length ? `<div><p class="small fav-h">Most-loved authors</p>${authorList(authors, a => readers(a.picks))}</div>` : ""}
       </div>` : `<p class="rv-empty">No favourites picked yet. Yours could be the first.</p>`}`;
     sec.hidden = false;
@@ -1332,7 +1345,7 @@
     else if (page === "book") renderBook();
     else if (page === "reader") readerPage();
     else if (page === "books") { booksSearch(); renderTrending(); }
-    else if (page === "community") { renderVote(); renderTot(); renderFavs(); }
+    else if (page === "community") { renderVote(); renderFavs(); } // This or That is paused for now
   };
   const { data: { session } } = await sb.auth.getSession();
   await setUser(session?.user || null);
