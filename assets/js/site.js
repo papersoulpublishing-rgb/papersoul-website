@@ -71,12 +71,14 @@
     const a = authorOf(b), t = b.coverWord || b.title;
     return `<div class="cover tone-${tone(b)}">${badge(b)}<span class="cv-t"${lang(t)}>${esc(t)}</span><span class="cv-a"${lang(a?.name)}>${esc(a?.name || "")}</span></div>`;
   };
+  // "★ 4.3" from PaperSoul readers, and your own stars: account.js fills these in when it can
+  const r2card = slug => `<span class="r2 card" data-r2="b:${esc(slug)}" hidden></span>`;
   // The cover opens the book in place; the title goes to its page.
   const coverLink = b => `<a class="cv-link" data-open href="book.html#${esc(b.slug)}" aria-label="${esc(b.title)}">${cover(b)}</a>`;
   const item = (b, i = 0) => {
     const a = authorOf(b);
     return `<article data-reveal style="--i:${i % 4}">${coverLink(b)}
-      <div class="cap"><div>${b.ours ? `<em class="ours-tag">By PaperSoul</em>` : ""}<a href="book.html#${esc(b.slug)}"${lang(b.title)}>${esc(b.title)}</a><span${lang(a?.name)}>${esc(a?.name || "")}</span></div>${heart(b)}</div></article>`;
+      <div class="cap"><div>${b.ours ? `<em class="ours-tag">By PaperSoul</em>` : ""}<a href="book.html#${esc(b.slug)}"${lang(b.title)}>${esc(b.title)}</a><span${lang(a?.name)}>${esc(a?.name || "")}</span>${r2card(b.slug)}</div>${heart(b)}</div></article>`;
   };
   // A title page under a hinged cover
   const opener = (b, id = "") => {
@@ -249,6 +251,7 @@
           <em class="ours-tag">By PaperSoul</em>
           <h3${lang(b.title)}><a href="book.html#${esc(b.slug)}">${esc(b.title)}</a></h3>
           ${a ? `<p class="by"${lang(a.name)}>${esc(a.name)}</p>` : ""}
+          <div class="r2 full" data-r2="b:${esc(b.slug)}" hidden></div>
           <p class="rd-meta">${y ? `<span>Published <b>${esc(y)}</b></span>` : ""}<span>${esc(b.genre)}</span><span>${esc(b.lang)}</span></p>
           <p class="ours-blurb">${esc(b.story || b.blurb)}</p>
           <div class="actions"><a class="btn" data-open href="book.html#${esc(b.slug)}">Open the book</a>${heart(b, true)}${b.buy ? `<a class="btn ghost" href="${esc(b.buy.url)}" target="_blank" rel="noopener">${esc(b.buy.label)}</a>` : ""}</div>
@@ -291,12 +294,95 @@
     render();
   }
 
+  /* ---------- any other book or author, from Open Library: book.html#ol-OL…W, author.html#ol-OL…A ---------- */
+  const OL_W = /^ol-OL[0-9]{1,12}W$/, OL_A = /^ol-OL[0-9]{1,12}A$/;
+  const olGet = async path => { const r = await fetch(`https://openlibrary.org${path}`); if (!r.ok) throw new Error(r.status); return r.json(); };
+  // Open Library text comes as plain text or { value }, often with markdown links and a "----" footer of sources
+  const olText = v => (typeof v === "string" ? v : v?.value || "").replace(/\r/g, "").split(/\n-{3,}/)[0]
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/\(\[[^\]]*\]\[\d+\]\)|\[\d+\]:\s*\S+/g, "").replace(/\[([^\]]+)\]\[\d+\]/g, "$1")
+    .split(/\n\s*\n/).map(p => p.replace(/\s+/g, " ").trim()).filter(p => p.length > 1).slice(0, 4);
+  const olYear = v => ((v || "").match(/\d{4}/) || [])[0] || "";
+  const plainCover = (title, author, img, seed) => img
+    ? `<div class="cover has-img"><img src="${esc(img)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"></div>`
+    : `<div class="cover tone-${[...seed].reduce((h, c) => h + c.charCodeAt(0), 0) % 6}"><span class="cv-t"${lang(title)}>${esc(title)}</span><span class="cv-a"${lang(author)}>${esc(author)}</span></div>`;
+  const extFail = (root, what) => { root.innerHTML = `<h1>That ${what} didn't load.</h1><p class="lede">Open Library may be busy. Please try again in a minute.</p><div class="actions"><button class="btn" type="button" onclick="location.reload()">Try again</button><a class="btn ghost" href="books.html">See the books</a></div>`; };
+  const extBook = async (root, id) => {
+    root.innerHTML = `<p class="crumbs"><a href="books.html">Books &amp; Authors</a></p><p class="small">Opening the book…</p>`;
+    let w, a;
+    try {
+      w = await olGet(`/works/${id.slice(3)}.json`);
+      const ak = (w.authors || []).map(x => x.author?.key || "").find(k => /^\/authors\/OL\d+A$/.test(k));
+      a = ak ? await olGet(`${ak}.json`).catch(() => null) : null;
+    } catch { if (location.hash.slice(1) === id) extFail(root, "book"); return; }
+    if (decodeURIComponent(location.hash.slice(1)) !== id) return; // the reader moved on meanwhile
+    const title = (w.title || "Untitled").slice(0, 300), author = (a?.name || "").slice(0, 200);
+    const aid = a?.key ? `ol-${a.key.split("/").pop()}` : "";
+    const c = (w.covers || []).find(n => n > 0), img = c ? `https://covers.openlibrary.org/b/id/${c}-L.jpg` : "";
+    const about = olText(w.description), first = olYear(w.first_publish_date);
+    window.PS.extBook = { slug: id, title, author, cover: c ? `https://covers.openlibrary.org/b/id/${c}-M.jpg` : "" };
+    document.title = `${title} | PaperSoul`;
+    root.innerHTML = `
+      <p class="crumbs"><a href="books.html">Books &amp; Authors</a> / From Open Library</p>
+      <div class="detail">
+        <div class="stage"><div class="ext-cover">${plainCover(title, author, img, id)}</div></div>
+        <div>
+          <h1${lang(title)}>${esc(title)}</h1>
+          ${author ? `<p class="by">${aid ? `<a href="author.html#${esc(aid)}"${lang(author)}>${esc(author)}</a>` : esc(author)}</p>` : ""}
+          <div class="r2 full" data-r2="b:${esc(id)}" hidden></div>
+          ${about.length ? `<div class="body">${about.map(p => `<p${lang(p)}>${esc(p)}</p>`).join("")}</div>` : ""}
+          ${first ? `<dl class="facts"><div><dt>First published</dt><dd>${esc(first)}</dd></div></dl>` : ""}
+          <p class="pick">Published by others. Details from <a href="https://openlibrary.org/works/${esc(id.slice(3))}" target="_blank" rel="noopener">Open Library</a>.</p>
+          <div class="shelf-pick" data-shelf="${esc(id)}" hidden></div>
+          ${shareBar(`${SITE}book.html#${id}`, `"${title}"${author ? ` by ${author}` : ""}, on PaperSoul.`, "Share this book")}
+        </div>
+      </div>
+      <section class="sec ratings" id="ratings" data-book="${esc(id)}" hidden></section>`;
+    scrollTo({ top: 0, behavior: "instant" });
+    dispatchEvent(new Event("ps-page")); // account.js adds the shelves and the ratings
+  };
+  const extAuthor = async (root, id) => {
+    root.innerHTML = `<p class="crumbs"><a href="books.html">Books &amp; Authors</a></p><p class="small">Loading…</p>`;
+    let a, works;
+    try {
+      [a, works] = await Promise.all([
+        olGet(`/authors/${id.slice(3)}.json`),
+        olGet(`/search.json?author_key=${id.slice(3)}&sort=editions&limit=24&fields=key,title,cover_i,first_publish_year`).then(r => r.docs || []).catch(() => [])
+      ]);
+    } catch { if (location.hash.slice(1) === id) extFail(root, "author"); return; }
+    if (decodeURIComponent(location.hash.slice(1)) !== id) return;
+    const name = (a.name || a.personal_name || "Unknown").slice(0, 200);
+    const by = olYear(a.birth_date), dy = olYear(a.death_date), years = by && dy ? `${by}–${dy}` : by ? `Born ${by}` : "";
+    const bio = olText(a.bio), seen = new Set();
+    const list = works.filter(w => { const k = (w.title || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ""); if (!k || seen.has(k) || !/^\/works\/OL\d+W$/.test(w.key || "")) return false; seen.add(k); return true; }).slice(0, 8);
+    window.PS.extAuthor = { id, name, years };
+    document.title = `${name} | PaperSoul`;
+    root.innerHTML = `
+      <p class="crumbs"><a href="books.html">Books &amp; Authors</a> / From Open Library</p>
+      <div class="narrow">
+        <h1${lang(name)}>${esc(name)}</h1>
+        ${years ? `<p class="lede">${esc(years)}</p>` : ""}
+        <div class="r2 full" data-r2="a:${esc(id)}" hidden></div>
+        ${bio.length ? `<div class="prose" style="margin-top:40px">${bio.map(p => `<p${lang(p)}>${esc(p)}</p>`).join("")}</div>` : ""}
+        <p class="pick">Details from <a href="https://openlibrary.org/authors/${esc(id.slice(3))}" target="_blank" rel="noopener">Open Library</a>.</p>
+      </div>
+      ${list.length ? `<section class="sec"><div class="more-h"><h2>Their books.</h2></div><div class="grid">${list.map((w, i) => {
+        const s = `ol-${w.key.split("/").pop()}`, t = (w.title || "").slice(0, 300);
+        return `<article data-reveal style="--i:${i % 4}"><a class="cv-link" href="book.html#${esc(s)}" aria-label="${esc(t)}">${plainCover(t, name, w.cover_i ? `https://covers.openlibrary.org/b/id/${w.cover_i}-M.jpg` : "", s)}</a>
+          <div class="cap"><div><a href="book.html#${esc(s)}"${lang(t)}>${esc(t)}</a><span>${esc(w.first_publish_year || "")}</span>${r2card(s)}</div></div></article>`;
+      }).join("")}</div></section>` : ""}`;
+    reveal(root);
+    scrollTo({ top: 0, behavior: "instant" });
+    dispatchEvent(new Event("ps-page"));
+  };
+
   if (page === "book") {
     const root = $("#book");
     const show = () => {
-      const b = D.books.find(x => x.slug === decodeURIComponent(location.hash.slice(1)));
+      const id = decodeURIComponent(location.hash.slice(1));
+      const b = D.books.find(x => x.slug === id);
+      if (!b && OL_W.test(id)) return extBook(root, id);
       if (!b) {
-        root.innerHTML = `<h1>Book not found.</h1><div class="actions"><a class="btn" href="books.html">See all twenty</a></div>`;
+        root.innerHTML = `<h1>Book not found.</h1><div class="actions"><a class="btn" href="books.html">See the books</a></div>`;
         document.title = "Not found | PaperSoul";
         return;
       }
@@ -311,18 +397,18 @@
           <div>
             <h1${lang(b.title)}>${esc(b.title)}</h1>
             ${a ? `<p class="by"><a href="author.html#${esc(a.slug)}"${lang(a.name)}>${esc(a.name)}</a></p>` : ""}
+            <div class="r2 full" data-r2="b:${esc(b.slug)}" hidden></div>
             <div class="body">${(b.description || [b.blurb]).map(p => `<p>${esc(p)}</p>`).join("")}</div>
             ${funFact(b)}
             ${facts(b)}
             <p class="pick">${note(b)} ${esc(b.availability || "")}</p>
             <div class="actions">${b.buy ? `<a class="btn" href="${esc(b.buy.url)}" target="_blank" rel="noopener">${esc(b.buy.label)}</a>` : ""}${heart(b, true)}<a class="btn ghost" href="community.html">Talk about it</a></div>
             <div class="shelf-pick" data-shelf="${esc(b.slug)}" hidden></div>
-            <p class="book-stats" data-stats="${esc(b.slug)}" hidden></p>
             ${bookShare(b)}
           </div>
         </div>
         <section class="sec ratings" id="ratings" data-book="${esc(b.slug)}" hidden></section>
-        ${more.length ? `<section class="sec"><div class="more-h"><h2>More reads.</h2><a class="link" href="books.html">All twenty</a></div><div class="grid">${more.map(item).join("")}</div></section>` : ""}`;
+        ${more.length ? `<section class="sec"><div class="more-h"><h2>More reads.</h2><a class="link" href="books.html">All books</a></div><div class="grid">${more.map(item).join("")}</div></section>` : ""}`;
       reveal(root);
       scrollTo({ top: 0, behavior: "instant" });
       const op = $("#opener"), tg = $(".toggle-book", root);
@@ -342,7 +428,9 @@
   if (page === "author") {
     const root = $("#author");
     const show = () => {
-      const a = D.authors.find(x => x.slug === decodeURIComponent(location.hash.slice(1)));
+      const id = decodeURIComponent(location.hash.slice(1));
+      const a = D.authors.find(x => x.slug === id);
+      if (!a && OL_A.test(id)) return extAuthor(root, id);
       if (!a) { root.innerHTML = `<h1>Author not found.</h1><div class="actions"><a class="btn" href="books.html">Books &amp; Authors</a></div>`; return; }
       const works = booksBy(a);
       document.title = `${a.name} | PaperSoul`;
@@ -351,6 +439,7 @@
         <div class="narrow">
           <h1${lang(a.name)}>${esc(a.name)}</h1>
           ${a.place ? `<p class="lede">${esc(a.place)}</p>` : ""}
+          <div class="r2 full" data-r2="a:${esc(a.slug)}" hidden></div>
           <div class="prose" style="margin-top:40px">${(a.bio || []).map(p => `<p>${esc(p)}</p>`).join("")}</div>
         </div>
         ${works.length ? `<section class="sec"><div class="more-h"><h2>${works.every(w => w.ours) ? "Published by PaperSoul." : "In this month's reads."}</h2></div><div class="grid">${works.map(item).join("")}</div></section>` : ""}`;

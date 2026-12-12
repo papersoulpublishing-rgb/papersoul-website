@@ -835,3 +835,30 @@ button.tot-side:hover, a.tot-side:hover { transform: translateY(-4px); border-co
 }
 .acct-tabs.more { -webkit-mask-image: linear-gradient(90deg, #000 78%, transparent); mask-image: linear-gradient(90deg, #000 78%, transparent); }
 .fav-pane .t5 { max-width: 640px; }
+
+/* two ratings: yours, and PaperSoul readers' average */
+.r2 { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 22px; font: 400 13px/1.4 var(--sans); color: var(--mute); }
+.r2.full { margin-top: 16px; font-size: 14px; }
+.r2.row { margin-top: 4px; gap: 2px 18px; }
+.r2-part { display: inline-flex; align-items: center; gap: 8px; }
+.r2-avg { font-weight: 500; color: var(--accent); }
+.r2-none { color: var(--mute); }
+.r2-in { color: var(--ink); }
+.r2-stars { display: inline-flex; }
+.r2-stars button { background: none; border: 0; margin: 0; padding: 4px 2px; font: 400 18px/1 var(--sans); color: #d6d3c4; cursor: pointer; transition: color .15s; }
+.r2.full .r2-stars button { font-size: 22px; padding: 4px 3px; }
+.r2-stars button.on { color: var(--accent); }
+@media (hover: hover) {
+  .r2-stars:hover button { color: var(--accent); }
+  .r2-stars button:hover ~ button { color: #d6d3c4; }
+}
+.r2-stars button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 3px; }
+.r2-msg { flex-basis: 100%; color: #a3402a; }
+.cap .r2.card { display: block; margin-top: 5px; font-size: 12px; }
+.r2.card b { font-weight: 500; color: var(--accent); }
+.au-list .r2.card { display: block; margin-top: 2px; font-size: 12px; }
+.rate-list li > div:first-child { flex: 1 1 200px; }
+.rate-list li { flex-wrap: wrap; }
+.ext-cover { width: min(46%, 270px); }
+.ext-cover .cover { box-shadow: 0 14px 30px -14px rgba(30, 20, 10, .3); }
+@media (max-width: 760px) { .ext-cover { width: min(44%, 220px); } }

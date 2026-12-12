@@ -26,7 +26,7 @@
 
   let user = null, profile = null, synced = null;
   let shelf = {}, shelfOK = false; // "reading" or "finished" per book; "Want to read" is the heart list
-  const stats = {};
+  let wantExt = new Set();          // "Want to read" for books from Open Library, which have no heart button
   const name = () => profile?.display_name || "Reader";
   const when = d => new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
   const starRow = n => `<span class="rv-stars" role="img" aria-label="${n} out of 5">${"★".repeat(n)}<span>${"★".repeat(5 - n)}</span></span>`;
@@ -81,10 +81,12 @@
   const anyCover = i => i.site ? cover(i.site) : i.cover
     ? `<div class="cover has-img"><img src="${esc(i.cover)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"></div>`
     : `<div class="cover tone-${toneOf(i.slug)}"><span class="cv-t"${lang(i.title)}>${esc(i.title)}</span><span class="cv-a"${lang(i.author)}>${esc(i.author)}</span></div>`;
-  // PaperSoul's books link to their page; other books have no page here, so their title is plain text
-  const anyTitle = i => i.site ? titleLink(i.slug) : `<span class="ext-t"${lang(i.title)}>${esc(i.title)}</span>`;
-  const card = (i, sub, n) => `<article data-reveal style="--i:${n % 4}">${i.site ? coverLink(i.site) : `<div class="cv-link">${anyCover(i)}</div>`}
-      <div class="cap"><div>${i.site ? `<a href="book.html#${esc(i.slug)}"${lang(i.title)}>${esc(i.title)}</a>` : `<b class="cap-t"${lang(i.title)}>${esc(i.title)}</b>`}<span>${sub}</span></div></div></article>`;
+  // PaperSoul's books and Open Library's have a page here; a Google Books title is plain text
+  const hasPage = s => !/^gb-/.test(s);
+  const anyTitle = i => i.site ? titleLink(i.slug) : hasPage(i.slug) ? `<a href="book.html#${esc(i.slug)}"${lang(i.title)}>${esc(i.title)}</a>` : `<span class="ext-t"${lang(i.title)}>${esc(i.title)}</span>`;
+  const r2card = (k, id) => `<span class="r2 card" data-r2="${k}:${esc(id)}" hidden></span>`;
+  const card = (i, sub, n) => `<article data-reveal style="--i:${n % 4}">${i.site ? coverLink(i.site) : hasPage(i.slug) ? `<a class="cv-link" href="book.html#${esc(i.slug)}" aria-label="${esc(i.title)}">${anyCover(i)}</a>` : `<div class="cv-link">${anyCover(i)}</div>`}
+      <div class="cap"><div>${i.site || hasPage(i.slug) ? `<a href="book.html#${esc(i.slug)}"${lang(i.title)}>${esc(i.title)}</a>` : `<b class="cap-t"${lang(i.title)}>${esc(i.title)}</b>`}<span>${sub}</span>${r2card("b", i.slug)}</div></div></article>`;
   // Open Library needs no key. Google Books is used first only once a key is set in config.js (googleBooksKey).
   const EXT_ID = /^(gb-[A-Za-z0-9_-]{4,40}|ol-OL[0-9]{1,12}W)$/, EXT_COVER = /^https:\/\/(books\.google(usercontent)?\.com|covers\.openlibrary\.org)\//;
   const fromOpenLibrary = async (q, by = "q") => {
@@ -159,7 +161,7 @@
   };
   const initials = n => (n || "").replace(/[^\p{L}\p{M}\s]/gu, "").trim().split(/\s+/).map(w => [...w][0] || "").slice(0, 2).join("").toUpperCase() || "?";
   const avatar = a => `<span class="au-av" aria-hidden="true"${lang(a.name)}>${esc(initials(a.name))}</span>`;
-  const authorLink = a => a.site ? `<a href="author.html#${esc(a.id)}"${lang(a.name)}>${esc(a.name)}</a>` : `<span class="ext-t"${lang(a.name)}>${esc(a.name)}</span>`;
+  const authorLink = a => `<a href="author.html#${esc(a.id)}"${lang(a.name)}>${esc(a.name)}</a>`;
   // "Munshi Premchand", "Premchand." and "Bachchan, Harivansh Rai" style names fold to one key
   const nameKey = n => fold((n || "").replace(/^(munshi|shri|sri|dr|prof)\.?\s+/i, "").replace(/^([^,]+),\s*(.+)$/, "$2 $1"));
   const yearsOf = (b, d) => { const y = v => ((v || "").match(/\d{4}/) || [])[0]; const by = y(b), dy = y(d); return by && dy ? `${by}–${dy}` : by ? `Born ${by}` : ""; };
@@ -191,19 +193,122 @@
     const raw = key ? await fromOpenLibrary(key.slice(3), "author_key") : await fromOpenLibrary(a.id.replace(/-/g, " "), "author");
     return mergeBooks(ours, raw);
   };
+  const kept = new Set(); // saved once per visit is enough
   const keepExtAuthor = async a => {
-    if (!/^ol-/.test(a.id)) return true;
+    if (!/^ol-/.test(a.id) || kept.has(a.id)) return true;
     extA[a.id] = { name: a.name, years: a.years };
     const { error } = await sb.from("ext_authors").upsert({ id: a.id, name: a.name, years: a.years || "" }, { onConflict: "id", ignoreDuplicates: true });
+    if (!error) kept.add(a.id);
     return !error;
   };
   // a searched book is saved to ext_books first, so it shows for everyone, on every device
   const keepExt = async i => {
-    if (!isExt(i.slug)) return true;
+    if (!isExt(i.slug) || kept.has(i.slug)) return true;
     ext[i.slug] = { title: i.title, author: i.author, cover: i.cover };
-    const { error } = await sb.from("ext_books").upsert({ id: i.slug, title: i.title, author: i.author, cover: i.cover }, { onConflict: "id", ignoreDuplicates: true });
+    const { error } = await sb.from("ext_books").upsert({ id: i.slug, title: i.title, author: i.author, cover: i.cover || "" }, { onConflict: "id", ignoreDuplicates: true });
+    if (!error) kept.add(i.slug);
     return !error;
   };
+  // books and authors met in a search or on an Open Library page: saved when first rated or shelved
+  const pend = { b: {}, a: {} };
+  const ensure = async (k, id) => {
+    if (k === "b") { const i = pend.b[id] || (ext[id] && { slug: id, ...ext[id] }); return !isExt(id) || (!!i?.title && keepExt(i)); }
+    const a = pend.a[id] || (extA[id] && { id, ...extA[id] });
+    return !/^ol-/.test(id) || (!!a?.name && keepExtAuthor(a));
+  };
+
+  /* ---------- two ratings wherever a book or author shows: yours, and PaperSoul readers' average ----------
+     No count of raters while PaperSoul is young. Slots are <… class="r2 full|row|card" data-r2="b:slug|a:id">. */
+  const myB = {}, myA = {};              // id → { stars, at, review }
+  const avg = { b: {}, a: {} };          // id → average, or null when no one has rated it
+  let aRateOK = null;                    // false until part 6 (author ratings) is set up
+  const loadMine = async () => {
+    [myB, myA].forEach(m => Object.keys(m).forEach(k => delete m[k]));
+    if (!user) return;
+    const [r, a] = await Promise.all([
+      sb.from("ratings").select("book_slug, stars, review, updated_at").eq("user_id", user.id),
+      sb.from("author_ratings").select("author_id, stars, updated_at").eq("user_id", user.id)
+    ]);
+    (r.data || []).forEach(x => { myB[x.book_slug] = { stars: x.stars, at: x.updated_at, review: x.review }; });
+    (a.data || []).forEach(x => { myA[x.author_id] = { stars: x.stars, at: x.updated_at }; });
+    aRateOK = !a.error;
+  };
+  const loadAvg = async (k, ids) => {
+    if (k === "a" && aRateOK === false) return;
+    const need = [...new Set(ids)].filter(i => !(i in avg[k]));
+    for (let n = 0; n < need.length; n += 60) {
+      const part = need.slice(n, n + 60);
+      part.forEach(i => { avg[k][i] = null; });
+      const { data, error } = k === "b"
+        ? await sb.from("book_stats").select("book_slug, avg_stars").in("book_slug", part)
+        : await sb.from("author_stats").select("author_id, avg_stars").in("author_id", part);
+      if (error) { if (k === "a") aRateOK = false; return; }
+      data.forEach(r => { avg[k][r.book_slug || r.author_id] = r.avg_stars == null ? null : +r.avg_stars; });
+    }
+  };
+  const fmt = n => Number(n).toFixed(1);
+  const r2msg = {};
+  const r2Html = el => {
+    const key = el.dataset.r2, k = key[0], id = key.slice(2);
+    if (k === "a" && aRateOK === false) return "";
+    const me = (k === "b" ? myB : myA)[id]?.stars || 0, av = avg[k][id];
+    if (el.classList.contains("card")) // a quiet line under a cover
+      return [av != null ? `<span title="PaperSoul readers' rating"><b>★ ${fmt(av)}</b> readers</span>` : "", me ? `<span title="Your rating"><b>★ ${me}</b> you</span>` : ""].filter(Boolean).join(" · ");
+    const full = el.classList.contains("full"), L = full ? ["Your rating", "PaperSoul readers"] : ["You", "Readers"];
+    const stars = `<span class="r2-stars" role="group" aria-label="${L[0]}">${[1, 2, 3, 4, 5].map(n => `<button type="button" data-rate="${n}"${n <= me ? ' class="on"' : ""} aria-pressed="${n === me}" aria-label="${n} of 5" title="${n === me ? "Tap again to clear" : `${n} of 5`}">★</button>`).join("")}</span>`;
+    const mine = user ? `<span class="r2-k">${L[0]}</span>${stars}` : `<span class="r2-k">${L[0]}</span><a class="r2-in" href="signin.html" data-signin>Sign in to rate</a>`;
+    const all = av != null ? `<span class="r2-k">${L[1]}</span><b class="r2-avg">★ ${fmt(av)}</b>` : full ? `<span class="r2-k">${L[1]}</span><span class="r2-none">Not rated yet</span>` : "";
+    return `<span class="r2-part">${mine}</span>${all ? `<span class="r2-part">${all}</span>` : ""}${r2msg[key] ? `<span class="r2-msg" role="status">${r2msg[key]}</span>` : ""}`;
+  };
+  const drawR2 = el => { const h = r2Html(el); el.innerHTML = h; el.hidden = !h; };
+  const drawKey = key => $$(`[data-r2="${CSS.escape(key)}"]`).forEach(drawR2);
+  // new slots draw at once from what's known, then again once the averages arrive
+  let r2Busy = false;
+  const scanR2 = async () => {
+    if (r2Busy) return;
+    r2Busy = true;
+    await Promise.resolve();
+    const els = $$("[data-r2]:not([data-r2-on])");
+    r2Busy = false;
+    if (!els.length) return;
+    els.forEach(el => { el.setAttribute("data-r2-on", ""); drawR2(el); });
+    const ids = { b: [], a: [] };
+    els.forEach(el => ids[el.dataset.r2[0]]?.push(el.dataset.r2.slice(2)));
+    await Promise.all([loadAvg("b", ids.b), loadAvg("a", ids.a)]);
+    els.forEach(el => { if (el.isConnected) drawR2(el); });
+  };
+  const redrawR2 = () => $$("[data-r2]").forEach(drawR2);
+  const rate = async (k, id, n) => {
+    const mine = k === "b" ? myB : myA, was = mine[id], key = `${k}:${id}`;
+    const clear = was?.stars === n;
+    if (clear && was.review) { r2msg[key] = "Remove your review below to clear this."; drawKey(key); setTimeout(() => { delete r2msg[key]; drawKey(key); }, 3500); return; }
+    if (clear) delete mine[id]; else mine[id] = { ...was, stars: n, at: new Date().toISOString() };
+    delete r2msg[key];
+    drawKey(key);
+    const tbl = k === "b" ? "ratings" : "author_ratings", col = k === "b" ? "book_slug" : "author_id";
+    const ok = clear || await ensure(k, id);
+    const { error } = !ok ? { error: 1 } : clear
+      ? await sb.from(tbl).delete().eq("user_id", user.id).eq(col, id)
+      : await sb.from(tbl).upsert({ user_id: user.id, [col]: id, stars: n }, { onConflict: `user_id,${col}` });
+    if (error) {
+      if (was) mine[id] = was; else delete mine[id];
+      r2msg[key] = "That didn't save. Please try again.";
+      drawKey(key);
+      setTimeout(() => { delete r2msg[key]; drawKey(key); }, 4000);
+      return;
+    }
+    if (!clear) track(`rated/${k === "a" ? "author/" : ""}${id}`);
+    delete avg[k][id];
+    await loadAvg(k, [id]);
+    drawKey(key);
+    dispatchEvent(new CustomEvent("ps-rated", { detail: { k, id } }));
+  };
+  document.addEventListener("click", e => {
+    const b = e.target.closest("[data-rate]"), el = b?.closest("[data-r2]");
+    if (!el || !user) return;
+    e.preventDefault();
+    rate(el.dataset.r2[0], el.dataset.r2.slice(2), +b.dataset.rate);
+  });
 
   /* ---------- header: "Sign in", or your initial and name ---------- */
   const navUl = $("#nav ul");
@@ -241,6 +346,7 @@
     const { data, error } = await sb.from("hearts").select("book_slug").eq("user_id", user.id);
     if (error) return;
     const remote = data.map(r => r.book_slug), local = P.getList();
+    wantExt = new Set(remote.filter(isExt));
     const add = local.filter(s => !remote.includes(s) && bookOf(s));
     if (add.length) await sb.from("hearts").upsert(add.map(book_slug => ({ user_id: user.id, book_slug })), { onConflict: "user_id,book_slug", ignoreDuplicates: true });
     const all = [...new Set([...local, ...remote.filter(bookOf)])]; // this browser's list holds PaperSoul's books only
@@ -257,7 +363,6 @@
     const d = e.detail;
     if (!d || !user) return;
     drawShelf(d.slug);
-    if (stats[d.slug]) { stats[d.slug].hearts = Math.max(0, stats[d.slug].hearts + (d.on ? 1 : -1)); drawStats(d.slug); }
     if (d.on) await sb.from("hearts").upsert({ user_id: user.id, book_slug: d.slug }, { onConflict: "user_id,book_slug", ignoreDuplicates: true });
     else await sb.from("hearts").delete().eq("user_id", user.id).eq("book_slug", d.slug);
     // a book sits on one shelf: hearting it again takes it off "Reading now" or "Finished"
@@ -276,12 +381,14 @@
 
   const setUser = async u => {
     user = u; profile = null; shelf = {};
-    if (user) { await Promise.all([loadProfile(), loadShelves()]); await syncHearts(); }
+    if (user) { await Promise.all([loadProfile(), loadShelves(), loadMine()]); await syncHearts(); }
+    else await loadMine();
     drawChip();
+    redrawR2();
   };
 
   /* ---------- book page: Want to read, Reading now, Finished ---------- */
-  const shelfOf = slug => shelf[slug] || (P.getList().includes(slug) ? "want" : "");
+  const shelfOf = slug => shelf[slug] || ((isExt(slug) ? wantExt.has(slug) : P.getList().includes(slug)) ? "want" : "");
   const drawShelf = slug => {
     const el = $(`[data-shelf="${CSS.escape(slug)}"]`);
     if (!el) return;
@@ -296,9 +403,16 @@
   };
   // the heart button does the work, so the list, the counts and GoatCounter stay in step
   const setHeart = (slug, on) => {
+    if (isExt(slug)) {
+      if (wantExt.has(slug) === on) return;
+      if (on) { wantExt.add(slug); sb.from("hearts").upsert({ user_id: user.id, book_slug: slug }, { onConflict: "user_id,book_slug", ignoreDuplicates: true }).then(() => {}); }
+      else { wantExt.delete(slug); sb.from("hearts").delete().eq("user_id", user.id).eq("book_slug", slug).then(() => {}); }
+      return;
+    }
     if (P.getList().includes(slug) !== on) $(`[data-want="${CSS.escape(slug)}"]`)?.click();
   };
   const setShelf = async (slug, k) => {
+    if (!(await ensure("b", slug))) return;
     const next = shelfOf(slug) === k ? "" : k, was = shelf[slug];
     if (next === "reading" || next === "finished") {
       shelf[slug] = next;
@@ -323,19 +437,8 @@
   });
 
   /* ---------- book page: totals, your rating, everyone's reviews ---------- */
-  const drawStats = slug => {
-    const el = $(`[data-stats="${CSS.escape(slug)}"]`);
-    if (!el) return;
-    const s = stats[slug] || {};
-    const bits = [];
-    if (s.ratings) bits.push(`<span><b>★ ${esc(s.avg_stars)}</b> · ${s.ratings} ${s.ratings === 1 ? "rating" : "ratings"}</span>`);
-    if (s.hearts) bits.push(`<span>♡ ${s.hearts} want to read</span>`);
-    el.innerHTML = bits.join("");
-    el.hidden = !bits.length;
-  };
-
   const rateForm = mine => `<form class="rate-form" novalidate>
-      <fieldset class="stars-in"><legend>Your rating</legend>
+      <fieldset class="stars-in"><legend>Rate and review</legend>
         <div class="stars-row">${[5, 4, 3, 2, 1].map(n => `<input type="radio" id="st${n}" name="stars" value="${n}"${mine?.stars === n ? " checked" : ""}><label for="st${n}" title="${n} of 5"><span class="sr">${n} ${n === 1 ? "star" : "stars"}</span><span aria-hidden="true">★</span></label>`).join("")}</div>
       </fieldset>
       <div class="field"><label for="rv-text">A few words, if you like</label><textarea id="rv-text" name="review" maxlength="2000" placeholder="What stayed with you?">${esc(mine?.review || "")}</textarea></div>
@@ -357,16 +460,13 @@
     if (!sec) return;
     const slug = sec.dataset.book;
     drawShelf(slug);
-    const [st, rv, my] = await Promise.all([
-      sb.from("book_stats").select("hearts, ratings, avg_stars").eq("book_slug", slug).maybeSingle(),
+    const [rv, my] = await Promise.all([
       sb.from("ratings").select("user_id, book_slug, stars, review, updated_at, profiles(display_name)").eq("book_slug", slug).neq("review", "").order("updated_at", { ascending: false }).limit(50),
       user ? sb.from("ratings").select("stars, review").eq("book_slug", slug).eq("user_id", user.id).maybeSingle() : Promise.resolve({ data: null })
     ]);
     if ($("#ratings") !== sec) return; // the reader moved to another book meanwhile
-    stats[slug] = st.data || { hearts: 0, ratings: 0, avg_stars: null };
-    drawStats(slug);
-    const s = stats[slug], list = rv.data || [], mine = my.data;
-    sec.innerHTML = `<div class="more-h"><h2>Ratings.</h2><span class="small">${s.ratings ? `★ ${esc(s.avg_stars)} from ${s.ratings} ${s.ratings === 1 ? "reader" : "readers"}` : "No ratings yet."}</span></div>
+    const list = rv.data || [], mine = my.data;
+    sec.innerHTML = `<div class="more-h"><h2>Reviews.</h2></div>
       <div class="rate-grid">
         <div class="rate-me">${user ? rateForm(mine) : `<div class="mail-card"><p class="small">Read it?</p><h3 class="card-h">Tell other readers what you thought.</h3><div class="actions"><a class="btn" href="signin.html" data-signin>Sign in to rate it</a></div></div>`}</div>
         <div class="reviews">${list.length ? list.map(reviewItem).join("") : `<p class="rv-empty">No reviews yet. ${user ? "Be the first." : ""}</p>`}</div>
@@ -381,16 +481,35 @@
       if (!stars) { status.textContent = "Pick from one to five stars."; return; }
       $("button[type=submit]", f).disabled = true;
       status.textContent = "Saving…";
-      const { error } = await sb.from("ratings").upsert({ user_id: user.id, book_slug: slug, stars, review }, { onConflict: "user_id,book_slug" });
+      const ok = await ensure("b", slug);
+      const { error } = ok ? await sb.from("ratings").upsert({ user_id: user.id, book_slug: slug, stars, review }, { onConflict: "user_id,book_slug" }) : { error: 1 };
       if (error) { status.textContent = "That didn't save. Please try again."; $("button[type=submit]", f).disabled = false; return; }
       track(`rated/${slug}`);
-      renderBook();
+      myB[slug] = { stars, review, at: new Date().toISOString() };
+      afterRate(slug);
     });
     $("[data-unrate]", f)?.addEventListener("click", async () => {
-      await sb.from("ratings").delete().eq("user_id", user.id).eq("book_slug", slug);
-      renderBook();
+      const { error } = await sb.from("ratings").delete().eq("user_id", user.id).eq("book_slug", slug);
+      if (error) { status.textContent = "That didn't go through. Please try again."; return; }
+      delete myB[slug];
+      afterRate(slug);
     });
   };
+  const afterRate = async slug => {
+    delete avg.b[slug];
+    await loadAvg("b", [slug]);
+    drawKey(`b:${slug}`);
+    renderBook();
+  };
+
+  addEventListener("ps-rated", e => { if (page === "book" && e.detail.k === "b" && $("#ratings")?.dataset.book === e.detail.id) renderBook(); });
+  // site.js has drawn a book or author from Open Library
+  addEventListener("ps-page", () => {
+    const b = P.extBook, a = P.extAuthor;
+    if (b) pend.b[b.slug] = b;
+    if (a) pend.a[a.id] = a;
+    if (page === "book") renderBook();
+  });
 
   /* ---------- sign-in page ---------- */
   const goBack = () => {
@@ -443,17 +562,18 @@
   };
 
   /* ---------- account page ---------- */
+  let onRated = () => {};
+  addEventListener("ps-rated", () => { if (page === "account") onRated(); });
   const accountPage = async () => {
     const root = $("#account");
     if (!user) { try { localStorage.setItem(RETURN, SAFE.test("account.html" + location.hash) ? "account.html" + location.hash : "account.html"); } catch {} return location.replace("signin.html"); }
-    const [rt, ht, sh, tf, ta] = await Promise.all([
-      sb.from("ratings").select("book_slug, stars, review, updated_at").eq("user_id", user.id).order("updated_at", { ascending: false }),
+    const [ht, sh, tf, ta] = await Promise.all([
       sb.from("hearts").select("book_slug, created_at").eq("user_id", user.id),
       sb.from("shelves").select("*").eq("user_id", user.id),
       sb.from("top_five").select("place, book_slug").eq("user_id", user.id).order("place"),
       sb.from("top_authors").select("place, author_id").eq("user_id", user.id).order("place")
     ]);
-    const mine = rt.data || [], hearts = ht.data || [];
+    const hearts = ht.data || [];
     const extras = !sh.error && !tf.error;           // part 2 tables exist
     const v5 = !ta.error;                             // part 5: Top 3 authors
     const v4 = !!profile && "reading_goal" in profile; // part 4 columns exist
@@ -464,7 +584,7 @@
     ].sort((x, y) => (y.at > x.at ? 1 : -1));
     let top = (tf.data || []).map(r => r.book_slug).slice(0, TOP_N), results = [];
     let topA = (ta.data || []).map(r => r.author_id).slice(0, TOP_N), aResults = [], booksOf = "";
-    await Promise.all([loadExt([...rows.map(r => r.slug), ...top]), loadExtAuthors(topA)]);
+    await Promise.all([loadExt([...rows.map(r => r.slug), ...top, ...Object.keys(myB)]), loadExtAuthors([...topA, ...Object.keys(myA)])]);
 
     const yr = new Date().getFullYear();
     const posOf = slug => rows.find(r => r.slug === slug)?.k || "";
@@ -511,9 +631,7 @@
           <p class="status" role="status" id="ta-status"></p>
           <p class="small favs-note">Shown on <a href="reader.html#${esc(user.id)}">your profile</a>${v4 && profile.is_private ? ", which is private" : ""}.</p>
         </div>` : ""}` : ""}
-        <div data-pane="ratings">
-          ${mine.length ? `<ul class="my-ratings">${mine.map(r => { const b = bookOf(r.book_slug); return `<li><a href="book.html#${esc(r.book_slug)}"${lang(b?.title)}>${esc(b?.title || r.book_slug)}</a>${starRow(r.stars)}<time class="small">${when(r.updated_at)}</time></li>`; }).join("")}</ul>` : `<p class="rv-empty">Nothing rated yet. Open any book on PaperSoul and give it stars.</p>`}
-        </div>
+        <div data-pane="ratings"><div id="my-r"></div></div>
         <div data-pane="settings" class="settings">
           <form class="acct-form" id="pf" novalidate>
             <h2 class="pane-t">Profile</h2>
@@ -604,7 +722,7 @@
     const drawStats = () => {
       const el = $("#stats");
       if (!el) return;
-      el.innerHTML = [[doneThisYear(), `finished in ${yr}`], [count("want"), "want to read"], [mine.length, "rated"]]
+      el.innerHTML = [[doneThisYear(), `finished in ${yr}`], [count("want"), "want to read"], [Object.keys(myB).length + Object.keys(myA).length, "rated"]]
         .map(([n, t]) => `<div><dt>${t}</dt><dd>${n}</dd></div>`).join("");
     };
 
@@ -616,21 +734,22 @@
       const list = rows.filter(r => r.k === shelfTab).map(r => info(r.slug)).filter(Boolean);
       el.innerHTML = `<div class="tabs sub shelf-sub" role="group" aria-label="Which shelf">${[SHELVES[1], SHELVES[0], SHELVES[2]].map(([k, t]) => `<button type="button" data-shelf-tab="${k}" aria-pressed="${k === shelfTab}">${t} <span class="n">${count(k)}</span></button>`).join("")}</div>
         ${list.length
-          ? `<ul class="shelf-list">${list.map(i => `<li><div>${anyTitle(i)}<span class="small"${lang(i.author)}>${esc(i.author)}</span></div>${moveSel(i.slug, shelfTab)}</li>`).join("")}</ul>`
+          ? `<ul class="shelf-list">${list.map(i => `<li><div>${anyTitle(i)}<span class="small"${lang(i.author)}>${esc(i.author)}</span>${r2row("b", i.slug)}</div>${moveSel(i.slug, shelfTab)}</li>`).join("")}</ul>`
           : `<p class="rv-empty">Nothing here yet. Search above to add a book.</p>`}`;
     };
+    const r2row = (k, id) => `<div class="r2 row" data-r2="${k}:${esc(id)}"></div>`;
     const ctl = (g, a, n, label, ok, sym) => `<button class="icon-btn" type="button" data-${g}="${a}" data-n="${n}" aria-label="${label}"${ok ? "" : " disabled"}>${sym}</button>`;
     const ctls = (g, n, len, label) => `<span class="t5-ctl">${ctl(g, "up", n, `Move ${label} up`, n > 0, "↑")}${ctl(g, "down", n, `Move ${label} down`, n < len - 1, "↓")}${ctl(g, "x", n, `Remove ${label}`, true, "×")}</span>`;
     const roomHint = (len, what) => len >= TOP_N ? "" : `<p class="hint t5-hint">${len ? `Room for ${TOP_N - len} more.` : `Your three favourite ${what}, best first.`} Search above, then tap <b>Top 3</b>.</p>`;
     const drawTop = () => {
       const el = $("#t5");
       if (!el) return;
-      el.innerHTML = (top.length ? `<ol class="t5">${top.map((s, n) => { const i = orRaw(s); return `<li><div class="t5-b">${anyTitle(i)}<span class="small"${lang(i.author)}>${esc(i.author)}</span></div>${ctls("t5", n, top.length, esc(i.title))}</li>`; }).join("")}</ol>` : "") + roomHint(top.length, "books");
+      el.innerHTML = (top.length ? `<ol class="t5">${top.map((s, n) => { const i = orRaw(s); return `<li><div class="t5-b">${anyTitle(i)}<span class="small"${lang(i.author)}>${esc(i.author)}</span>${r2row("b", s)}</div>${ctls("t5", n, top.length, esc(i.title))}</li>`; }).join("")}</ol>` : "") + roomHint(top.length, "books");
     };
     const drawTopA = () => {
       const el = $("#ta");
       if (!el) return;
-      el.innerHTML = (topA.length ? `<ol class="t5">${topA.map((id, n) => { const a = authorById(id) || { id, name: id, years: "" }; return `<li><div class="t5-b">${authorLink(a)}<span class="small">${esc(a.years)}</span></div>${ctls("ta", n, topA.length, esc(a.name))}</li>`; }).join("")}</ol>` : "") + roomHint(topA.length, "authors");
+      el.innerHTML = (topA.length ? `<ol class="t5">${topA.map((id, n) => { const a = authorById(id) || { id, name: id, years: "" }; return `<li><div class="t5-b">${authorLink(a)}<span class="small">${esc(a.years)}</span>${r2row("a", id)}</div>${ctls("ta", n, topA.length, esc(a.name))}</li>`; }).join("")}</ol>` : "") + roomHint(topA.length, "authors");
     };
     const chip = (i, k, t) => `<button class="btn ghost sm" type="button" data-add="${k}" data-slug="${esc(i.slug)}" aria-pressed="${k === "top" ? top.includes(i.slug) : posOf(i.slug) === k}">${t}</button>`;
     const authorRow = a => `<li>
@@ -638,12 +757,15 @@
         <div class="find-b">
           <p class="find-t">${authorLink(a)}</p>
           <p class="small">${[a.years, a.works ? `${a.works} books` : "", a.known ? `known for ${a.known}` : ""].filter(Boolean).map(esc).join(" · ")}${a.site ? " · on PaperSoul" : ""}</p>
+          ${r2row("a", a.id)}
           <div class="find-acts"><button class="btn ghost sm" type="button" data-add-a="${esc(a.id)}" aria-pressed="${topA.includes(a.id)}">Top 3 authors</button><button class="btn ghost sm" type="button" data-books-of="${esc(a.id)}">Their books</button></div>
         </div>
       </li>`;
     const drawFind = () => {
       const el = $("#find-list");
       if (!el) return;
+      results.forEach(i => { if (isExt(i.slug)) pend.b[i.slug] = i; });
+      aResults.forEach(a => { if (!a.site) pend.a[a.id] = a; });
       el.innerHTML = (aResults.length ? `<li class="find-h">Authors</li>${aResults.map(authorRow).join("")}` : "")
         + (results.length && (aResults.length || booksOf) ? `<li class="find-h"${lang(booksOf)}>${booksOf ? `Books by ${esc(booksOf)}` : "Books"}</li>` : "")
         + results.map(i => `<li>
@@ -651,11 +773,25 @@
           <div class="find-b">
             <p class="find-t">${anyTitle(i)}</p>
             <p class="small"${lang(i.author)}>${esc(i.author)}${i.site ? `${i.author ? " · " : ""}on PaperSoul's list` : ""}</p>
+            ${r2row("b", i.slug)}
             <div class="find-acts">${chip(i, "top", "Top 3")}${SHELVES.map(([k, t]) => chip(i, k, t)).join("")}</div>
           </div>
         </li>`).join("");
     };
-    const drawAll = () => { drawNow(); drawGoal(); drawStats(); drawShelves(); drawTop(); drawTopA(); drawFind(); };
+    // everything you've rated, newest first; the stars here change it too
+    const drawRatings = () => {
+      const el = $("#my-r");
+      if (!el) return;
+      const by = m => Object.keys(m).sort((x, y) => (m[y].at > m[x].at ? 1 : -1));
+      const bs = by(myB).filter(info), as = by(myA).map(authorById).filter(Boolean);
+      const row = (t, sub, k, id) => `<li><div>${t}<span class="small"${lang(sub)}>${esc(sub)}</span></div>${r2row(k, id)}</li>`;
+      el.innerHTML = bs.length || as.length
+        ? `${as.length && bs.length ? `<p class="small fav-h">Books</p>` : ""}${bs.length ? `<ul class="shelf-list rate-list">${bs.map(s => { const i = info(s); return row(anyTitle(i), i.author, "b", s); }).join("")}</ul>` : ""}
+           ${as.length ? `<p class="small fav-h">Authors</p><ul class="shelf-list rate-list">${as.map(a => row(authorLink(a), a.years, "a", a.id)).join("")}</ul>` : ""}`
+        : `<p class="rv-empty">Nothing rated yet. Search above for any book or author, and tap the stars.</p>`;
+    };
+    onRated = () => { drawRatings(); drawStats(); };
+    const drawAll = () => { drawNow(); drawGoal(); drawStats(); drawShelves(); drawTop(); drawTopA(); drawFind(); drawRatings(); };
 
     /* ----- tabs ----- */
     const showTab = (k, focus) => {
@@ -664,10 +800,10 @@
       $("#panel").setAttribute("aria-labelledby", `tab-${k}`);
       $$("[data-pane]", root).forEach(p => { p.hidden = p.dataset.pane !== k; });
       const fw = $("#find-wrap");
-      if (fw) fw.hidden = !["shelves", "tbooks", "tauthors"].includes(k);
+      if (fw) fw.hidden = !["shelves", "tbooks", "tauthors", "ratings"].includes(k);
       const fq = $("#find-q");
       if (fq) {
-        const ph = { tbooks: "Search any book", tauthors: "Search any author" }[k] || "Search any book or author";
+        const ph = { tbooks: "Search any book", tauthors: "Search any author", ratings: "Search any book or author to rate" }[k] || "Search any book or author";
         fq.placeholder = ph; $("label[for=find-q]").textContent = ph;
       }
       const tb = $(`[data-tab="${k}"]`, root), bar = $(".acct-tabs", root);
@@ -760,7 +896,7 @@
         if (a === "done" && r) {
           const i = info(r.slug);
           if (await moveTo(r.slug, "finished")) {
-            nowMsg = `Finished <b${lang(i.title)}>${esc(i.title)}</b>. ${i.site ? `<a href="book.html#${esc(i.slug)}">Rate it</a>` : "Well read."}`;
+            nowMsg = `Finished <b${lang(i.title)}>${esc(i.title)}</b>. ${hasPage(i.slug) ? `<a href="book.html#${esc(i.slug)}">Rate it</a>` : "Well read."}`;
             track("book-finished");
           }
         }
@@ -786,7 +922,7 @@
           sb.from("tot_votes").select("pair_key, pick, created_at").eq("user_id", user.id),
           sb.from("month_votes").select("month, book_slug, updated_at").eq("user_id", user.id)
         ]);
-        const data = { email: user.email, joined: user.created_at, profile, ratings: mine, shelves: rows.map(r => ({ book: r.slug, title: orRaw(r.slug).title, shelf: r.k, since: r.at, progress: r.progress, finished: r.done })), top_books: top.map((s, n) => ({ place: n + 1, book: s, title: orRaw(s).title })), top_authors: topA.map((id, n) => ({ place: n + 1, author: id, name: authorById(id)?.name || id })), this_or_that: tv.data || [], monthly_votes: mv.data || [], exported: new Date().toISOString() };
+        const data = { email: user.email, joined: user.created_at, profile, ratings: Object.entries(myB).map(([s, r]) => ({ book: s, title: orRaw(s).title, stars: r.stars, review: r.review || "", updated: r.at })), author_ratings: Object.entries(myA).map(([id, r]) => ({ author: id, name: authorById(id)?.name || id, stars: r.stars, updated: r.at })), shelves: rows.map(r => ({ book: r.slug, title: orRaw(r.slug).title, shelf: r.k, since: r.at, progress: r.progress, finished: r.done })), top_books: top.map((s, n) => ({ place: n + 1, book: s, title: orRaw(s).title })), top_authors: topA.map((id, n) => ({ place: n + 1, author: id, name: authorById(id)?.name || id })), this_or_that: tv.data || [], monthly_votes: mv.data || [], exported: new Date().toISOString() };
         const a = document.createElement("a");
         a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
         a.download = "papersoul-my-data.json";
@@ -844,7 +980,7 @@
       };
       let lastMode = tab;
       onTab = () => {
-        if (tab === lastMode || !["shelves", "tbooks", "tauthors"].includes(tab)) return;
+        if (tab === lastMode || !["shelves", "tbooks", "tauthors", "ratings"].includes(tab)) return;
         lastMode = tab;
         if (fq.value.trim().length >= 2) runSearch();
         else { results = []; aResults = []; booksOf = ""; drawFind(); }
@@ -1053,7 +1189,7 @@
   };
 
   // a short list of authors: initials, name, and a quiet line under it
-  const authorList = (list, sub) => `<ol class="au-list">${list.map((a, n) => `<li>${avatar(a)}<div>${authorLink(a)}<span class="small">${sub(a, n)}</span></div></li>`).join("")}</ol>`;
+  const authorList = (list, sub) => `<ol class="au-list">${list.map((a, n) => `<li>${avatar(a)}<div>${authorLink(a)}<span class="small">${sub(a, n)}</span>${r2card("a", a.id)}</div></li>`).join("")}</ol>`;
 
   /* ---------- community: the books and authors in most readers' Top 3 ---------- */
   const renderFavs = async () => {
@@ -1083,11 +1219,12 @@
     const id = decodeURIComponent(location.hash.slice(1));
     const missing = () => { root.innerHTML = `<h1>Reader not found.</h1><div class="actions"><a class="btn" href="books.html">See the books</a></div>`; document.title = "Not found | PaperSoul"; };
     if (!/^[0-9a-f-]{36}$/i.test(id)) return missing();
-    const [pf, tf, ta, rt] = await Promise.all([
+    const [pf, tf, ta, rt, ar] = await Promise.all([
       sb.from("profiles").select("*").eq("id", id).maybeSingle(),
       sb.from("top_five").select("place, book_slug").eq("user_id", id).order("place"),
       sb.from("top_authors").select("place, author_id").eq("user_id", id).order("place"),
-      sb.from("ratings").select("book_slug, stars, review, updated_at").eq("user_id", id).order("updated_at", { ascending: false }).limit(100)
+      sb.from("ratings").select("book_slug, stars, review, updated_at").eq("user_id", id).order("updated_at", { ascending: false }).limit(100),
+      sb.from("author_ratings").select("author_id, stars, updated_at").eq("user_id", id).order("updated_at", { ascending: false }).limit(50)
     ]);
     if (decodeURIComponent(location.hash.slice(1)) !== id) return; // moved on meanwhile
     if (!pf.data) return missing();
@@ -1097,9 +1234,11 @@
       root.innerHTML = `<p class="crumbs">Reader</p><h1${lang(who)}>${esc(who)}</h1><p class="lede">This reader keeps their profile private.</p><div class="actions"><a class="btn ghost" href="books.html">See the books</a></div>`;
       return;
     }
-    await Promise.all([loadExt((tf.data || []).map(r => r.book_slug)), loadExtAuthors((ta.data || []).map(r => r.author_id))]);
+    const aRated = ar.error ? [] : ar.data || [];
+    await Promise.all([loadExt([...(tf.data || []), ...(rt.data || [])].map(r => r.book_slug)), loadExtAuthors([...(ta.data || []), ...aRated].map(r => r.author_id))]);
     const topA = (ta.data || []).map(r => authorById(r.author_id)).filter(Boolean).slice(0, TOP_N);
-    const top = (tf.data || []).filter(r => info(r.book_slug)).slice(0, TOP_N), rated = (rt.data || []).filter(r => bookOf(r.book_slug));
+    const top = (tf.data || []).filter(r => info(r.book_slug)).slice(0, TOP_N), rated = (rt.data || []).filter(r => info(r.book_slug));
+    const ratedA = aRated.map(r => ({ ...authorById(r.author_id), stars: r.stars })).filter(a => a.name);
     document.title = `${who} | PaperSoul`;
     root.innerHTML = `
       <p class="crumbs">Reader${me ? (pf.data.is_private ? " · your profile is private, so only you see this" : " · this is how others see you") : ""}</p>
@@ -1115,11 +1254,14 @@
         </div>` : `<p class="rv-empty">${me ? "You haven't picked your favourites yet." : "No favourites yet."}</p>`}
       </section>
       <section class="sec">
-        <div class="more-h"><h2>Ratings.</h2><span class="small">${rated.length} ${rated.length === 1 ? "book" : "books"}</span></div>
-        ${rated.length ? rated.map(r => `<article class="review">
-            <header><b>${titleLink(r.book_slug)}</b>${starRow(r.stars)}<time class="small" datetime="${esc(r.updated_at)}">${when(r.updated_at)}</time></header>
+        <div class="more-h"><h2>Ratings.</h2></div>
+        ${rated.length && ratedA.length ? `<p class="small fav-h">Books</p>` : ""}
+        ${rated.map(r => `<article class="review">
+            <header><b>${anyTitle(info(r.book_slug))}</b>${starRow(r.stars)}<time class="small" datetime="${esc(r.updated_at)}">${when(r.updated_at)}</time></header>
             ${r.review ? `<p${lang(r.review)}>${esc(r.review)}</p>` : ""}
-          </article>`).join("") : `<p class="rv-empty">No ratings yet.</p>`}
+          </article>`).join("")}
+        ${ratedA.length ? `<p class="small fav-h">Authors</p><ol class="au-list">${ratedA.map(a => `<li>${avatar(a)}<div>${authorLink(a)}<span class="small">${starRow(a.stars)}</span></div></li>`).join("")}</ol>` : ""}
+        ${rated.length || ratedA.length ? "" : `<p class="rv-empty">No ratings yet.</p>`}
       </section>`;
     reveal(root);
     scrollTo({ top: 0, behavior: "instant" });
@@ -1136,6 +1278,8 @@
   const { data: { session } } = await sb.auth.getSession();
   await setUser(session?.user || null);
   route();
+  scanR2();
+  new MutationObserver(scanR2).observe(document.body, { childList: true, subtree: true });
   // signing in or out in another tab, or a link landing here, changes who is signed in
   sb.auth.onAuthStateChange((_, s) => {
     const u = s?.user || null;
