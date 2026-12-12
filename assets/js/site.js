@@ -638,7 +638,7 @@
     track(`quiz-result/${qRes.top.map(x => x.b.id).join("+")}`);
   };
   const startQuiz = () => {
-    qStep = 0; qAns = {};
+    qStep = 0; qAns = {}; delete quiz.dataset.busy;
     drawQ();
     if (!quiz.open) quiz.showModal();
     track("quiz-started");
@@ -647,9 +647,11 @@
   quiz.addEventListener("click", e => {
     const o = e.target.closest(".qz-opt");
     if (o) {
-      const k = QUIZ[qStep].k;
-      qAns[k] = qAns[k] === o.dataset.v ? undefined : o.dataset.v; // tap again to clear: every question can be skipped
-      drawQ();
+      if (quiz.dataset.busy) return;
+      qAns[QUIZ[qStep].k] = o.dataset.v; // one tap answers and moves on
+      $$(".qz-opt", quiz).forEach(x => x.setAttribute("aria-checked", x === o));
+      quiz.dataset.busy = "1";
+      setTimeout(() => { delete quiz.dataset.busy; if (qStep < QUIZ.length - 1) { qStep++; drawQ(); } else finish(); }, 260);
       return;
     }
     const c = e.target.closest("[data-qz]");
