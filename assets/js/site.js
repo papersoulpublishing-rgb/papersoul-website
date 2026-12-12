@@ -52,7 +52,7 @@
     </section>` : "";
     foot.outerHTML = news + `<footer class="site-foot"><div class="wrap foot">
       <span>PaperSoul · Hindi and English literature © ${new Date().getFullYear()}</span>
-      <ul>${C.email ? `<li><a href="mailto:${esc(C.email)}">${esc(C.email)}</a></li>` : ""}<li><a href="about.html">About</a></li><li><a href="publish.html#write">Contact</a></li>${soc.map(([k, u]) => `<li><a href="${esc(u)}" target="_blank" rel="noopener">${names[k] || k}</a></li>`).join("")}</ul>
+      <ul>${C.email ? `<li><a href="mailto:${esc(C.email)}">${esc(C.email)}</a></li>` : ""}<li><a href="about.html">About</a></li><li><a href="publish.html#write">Contact</a></li><li><a href="privacy.html">Privacy</a></li><li><a href="terms.html">Terms</a></li>${soc.map(([k, u]) => `<li><a href="${esc(u)}" target="_blank" rel="noopener">${names[k] || k}</a></li>`).join("")}</ul>
     </div></footer>`;
   }
 
@@ -316,9 +316,11 @@
             ${facts(b)}
             <p class="pick">${note(b)} ${esc(b.availability || "")}</p>
             <div class="actions">${b.buy ? `<a class="btn" href="${esc(b.buy.url)}" target="_blank" rel="noopener">${esc(b.buy.label)}</a>` : ""}${heart(b, true)}<a class="btn ghost" href="community.html">Talk about it</a></div>
+            <p class="book-stats" data-stats="${esc(b.slug)}" hidden></p>
             ${bookShare(b)}
           </div>
         </div>
+        <section class="sec ratings" id="ratings" data-book="${esc(b.slug)}" hidden></section>
         ${more.length ? `<section class="sec"><div class="more-h"><h2>More reads.</h2><a class="link" href="books.html">All twenty</a></div><div class="grid">${more.map(item).join("")}</div></section>` : ""}`;
       reveal(root);
       scrollTo({ top: 0, behavior: "instant" });
@@ -467,7 +469,7 @@
         x.classList.remove("pop"); void x.offsetWidth; if (on) x.classList.add("pop");
       });
       if (on) track(`want-to-read/${slug}`); // one counter per book, private in GoatCounter
-      dispatchEvent(new Event("ps-list"));
+      dispatchEvent(new CustomEvent("ps-list", { detail: { slug, on } }));
       return;
     }
     const m = e.target.closest("[data-share-more]");
@@ -480,6 +482,14 @@
       n.textContent = "Link copied. Paste it into Instagram, or anywhere you like.";
     }
   });
+  /* ---------- accounts: loaded only once Supabase is set in config.js ---------- */
+  window.PS = { D, esc, lang, authorOf, track, getList, LIST };
+  if (C.supabaseUrl && C.supabaseKey) {
+    const s = document.createElement("script");
+    s.src = "assets/js/account.js";
+    document.body.append(s);
+  } else $$("[data-acct-off]").forEach(el => { el.hidden = false; });
+
   $$("[data-share]").forEach(el => { el.outerHTML = shareBar(SITE + (el.dataset.share || ""), el.dataset.text || "", el.dataset.label || "Share"); });
 
   /* ---------- forms ---------- */

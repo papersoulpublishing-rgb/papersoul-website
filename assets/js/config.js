@@ -18,6 +18,12 @@ window.PS_CONFIG = {
   // Counts visits, plus newsletter sign-ups, sent forms and finished quizzes. While "", nothing is counted.
   goatcounter: "papersoul",
 
+  // Supabase (free, from supabase.com): turns on sign-in, profiles, ratings, reviews and heart counts.
+  // Paste the Project URL and the publishable (anon) key from Project Settings → API. Both are safe to be public.
+  // While either is "", nothing about accounts appears on the site. Setup steps: SETUP-ACCOUNTS.md.
+  supabaseUrl: "",
+  supabaseKey: "",
+
   // Any other form service (optional, advanced). Leave "".
   formEndpoint: "",
 
