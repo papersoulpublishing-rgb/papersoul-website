@@ -150,7 +150,7 @@
 
   /* ---------- who is signed in ---------- */
   const loadProfile = async () => {
-    const { data } = await sb.from("profiles").select("display_name, bio, terms_accepted_at, created_at").eq("id", user.id).maybeSingle();
+    const { data } = await sb.from("profiles").select("*").eq("id", user.id).maybeSingle();
     profile = data;
     if (profile && !profile.terms_accepted_at && localStorage.getItem(CONSENT)) {
       const at = new Date().toISOString();
@@ -374,96 +374,179 @@
     const [rt, ht, sh, tf] = await Promise.all([
       sb.from("ratings").select("book_slug, stars, review, updated_at").eq("user_id", user.id).order("updated_at", { ascending: false }),
       sb.from("hearts").select("book_slug, created_at").eq("user_id", user.id),
-      sb.from("shelves").select("book_slug, status, updated_at").eq("user_id", user.id),
+      sb.from("shelves").select("*").eq("user_id", user.id),
       sb.from("top_five").select("place, book_slug").eq("user_id", user.id).order("place")
     ]);
     const mine = rt.data || [], hearts = ht.data || [];
-    const extras = !sh.error && !tf.error; // false until the part 2 tables exist
+    const extras = !sh.error && !tf.error;           // part 2 tables exist
+    const v4 = !!profile && "reading_goal" in profile; // part 4 columns exist
     // every book on a shelf, newest first: "want" comes from hearts, the other two from shelves
-    let rows = [...hearts.map(r => ({ slug: r.book_slug, k: "want", at: r.created_at })), ...(sh.data || []).map(r => ({ slug: r.book_slug, k: r.status, at: r.updated_at }))].sort((x, y) => (y.at > x.at ? 1 : -1));
+    let rows = [
+      ...hearts.map(r => ({ slug: r.book_slug, k: "want", at: r.created_at })),
+      ...(sh.data || []).map(r => ({ slug: r.book_slug, k: r.status, at: r.updated_at, progress: r.progress ?? 0, done: r.finished_at || (r.status === "finished" ? r.updated_at : null) }))
+    ].sort((x, y) => (y.at > x.at ? 1 : -1));
     let top = (tf.data || []).map(r => r.book_slug), results = [];
     await loadExt([...rows.map(r => r.slug), ...top]);
+
+    const yr = new Date().getFullYear();
     const posOf = slug => rows.find(r => r.slug === slug)?.k || "";
+    const rowOf = slug => rows.find(r => r.slug === slug);
     const count = k => rows.filter(r => r.k === k && info(r.slug)).length;
+    const doneThisYear = () => rows.filter(r => r.k === "finished" && r.done && new Date(r.done).getFullYear() === yr).length;
+    const reading = () => rows.filter(r => r.k === "reading" && info(r.slug));
     const shelfK = k => k === "reading" || k === "finished";
     const orRaw = s => info(s) || { slug: s, title: s, author: "" };
+    const profileUrl = `${location.origin}${location.pathname.replace(/[^/]*$/, "")}reader.html#${user.id}`;
+    const TABS = [...(extras ? [["shelves", "Shelves"], ["top5", "Top 5"]] : []), ["ratings", "Ratings"], ["settings", "Settings"]];
+    let tab = TABS.some(t => t[0] === location.hash.slice(1)) ? location.hash.slice(1) : TABS[0][0];
+    let shelfTab = count("reading") ? "reading" : "want", nowAt = 0, editing = false, goalEdit = false, nowMsg = "";
 
     root.innerHTML = `
       <div class="acct-head">
-        <p class="small">Signed in as ${esc(user.email || "you")}</p>
-        <h1>Hello, <em${lang(name())}>${esc(name())}</em>.</h1>
+        <div><p class="small">Signed in as ${esc(user.email || "you")}</p><h1>Hello, <em${lang(name())}>${esc(name())}</em>.</h1></div>
+        <button class="btn ghost sm" type="button" data-act="share">Share profile</button>
       </div>
-      <div class="split top acct-split">
-        <form class="form acct-form" id="pf" novalidate>
-          <h2>Your profile.</h2>
-          <p class="hint">Your name shows next to your reviews. Your email never does.</p>
-          <div class="field"><label for="pf-name">Name</label><input id="pf-name" name="display_name" maxlength="40" autocomplete="nickname" value="${esc(name())}" required><span class="err" id="pf-name-err"></span></div>
-          <div class="field"><label for="pf-bio">About you <span class="small">(optional)</span></label><textarea id="pf-bio" name="bio" maxlength="280" placeholder="Reader, poet, Premchand fan…">${esc(profile?.bio || "")}</textarea></div>
-          <div class="actions"><button class="btn" type="submit">Save</button></div>
-          <p class="status" role="status"></p>
-        </form>
-        <aside class="mail-card acct-card" id="acct-card"></aside>
-      </div>
-      ${extras ? `<section class="sec" id="find">
-        <div class="more-h"><h2>Add any book.</h2><span class="small">Search by title or author, in Hindi or English.</span></div>
-        <form class="find-form" id="find-form" role="search" novalidate>
-          <label class="sr" for="find-q">Search for a book</label>
-          <div class="si-row"><input id="find-q" type="search" maxlength="120" placeholder="Ruskin Bond, गुनाहों का देवता, The Alchemist…" autocomplete="off"><button class="btn" type="submit">Search</button></div>
-        </form>
-        <p class="status" role="status" id="find-status"></p>
-        <ul class="find-list" id="find-list"></ul>
-      </section>
-      <section class="sec">
-        <div class="more-h"><h2>Your shelves.</h2><span class="small">Only you can see these.</span></div>
-        <div class="shelves" id="shelves"></div>
-      </section>
-      <section class="sec" id="top5">
-        <div class="more-h"><h2>Your Top 5.</h2><a class="link" href="reader.html#${esc(user.id)}">See it on your profile</a></div>
-        <div id="t5"></div>
-        <p class="status" role="status" id="t5-status"></p>
-      </section>` : ""}
-      <section class="sec">
-        <div class="more-h"><h2>Your ratings.</h2></div>
-        ${mine.length ? `<ul class="my-ratings">${mine.map(r => { const b = bookOf(r.book_slug); return `<li><a href="book.html#${esc(r.book_slug)}"${lang(b?.title)}>${esc(b?.title || r.book_slug)}</a>${starRow(r.stars)}<time class="small">${when(r.updated_at)}</time></li>`; }).join("")}</ul>` : `<p class="rv-empty">Nothing rated yet. Open any book and give it stars.</p>`}
-      </section>
-      <section class="sec acct-data">
-        <h2>Your data.</h2>
-        <p class="lede">It's yours. Take a copy, or delete it all.</p>
-        <div class="actions">
-          <button class="btn ghost" type="button" data-act="download">Download my data</button>
-          <button class="btn ghost" type="button" data-act="signout">Sign out</button>
-          <button class="btn ghost danger" type="button" data-act="delete">Delete my account</button>
+      <p class="status share-status" role="status" id="share-status"></p>
+      ${extras ? `<div class="acct-top">
+        <section class="now-card" id="now" aria-label="Now reading"></section>
+        <aside class="acct-side">${v4 ? `<div class="goal" id="goal"></div>` : ""}<dl class="acct-stats" id="stats"></dl></aside>
+      </div>` : ""}
+      <div class="tabs acct-tabs" role="tablist" aria-label="Your account">${TABS.map(([k, t]) => `<button type="button" role="tab" id="tab-${k}" aria-controls="panel" data-tab="${k}">${t}</button>`).join("")}</div>
+      <div class="acct-panel" id="panel" role="tabpanel">
+        ${extras ? `<div class="find" id="find-wrap">
+          <form class="find-form" id="find-form" role="search" novalidate>
+            <label class="sr" for="find-q">Search for any book</label>
+            <div class="si-row"><input id="find-q" type="search" maxlength="120" placeholder="Search any book, in Hindi or English" autocomplete="off"><button class="btn" type="submit">Search</button></div>
+          </form>
+          <p class="status" role="status" id="find-status"></p>
+          <ul class="find-list" id="find-list"></ul>
         </div>
-        <p class="status" role="status" id="acct-status"></p>
-        <p class="small acct-legal">Read the <a href="privacy.html">Privacy Policy</a> and <a href="terms.html">Terms</a>.</p>
-      </section>`;
+        <div data-pane="shelves"><div id="shelves"></div></div>
+        <div data-pane="top5">
+          <div id="t5"></div>
+          <p class="status" role="status" id="t5-status"></p>
+        </div>` : ""}
+        <div data-pane="ratings">
+          ${mine.length ? `<ul class="my-ratings">${mine.map(r => { const b = bookOf(r.book_slug); return `<li><a href="book.html#${esc(r.book_slug)}"${lang(b?.title)}>${esc(b?.title || r.book_slug)}</a>${starRow(r.stars)}<time class="small">${when(r.updated_at)}</time></li>`; }).join("")}</ul>` : `<p class="rv-empty">Nothing rated yet. Open any book on PaperSoul and give it stars.</p>`}
+        </div>
+        <div data-pane="settings" class="settings">
+          <form class="acct-form" id="pf" novalidate>
+            <h2 class="pane-t">Profile</h2>
+            <p class="hint">Your name shows next to your reviews. Your email never does.</p>
+            <div class="field"><label for="pf-name">Name</label><input id="pf-name" name="display_name" maxlength="40" autocomplete="nickname" value="${esc(name())}" required><span class="err" id="pf-name-err"></span></div>
+            <div class="field"><label for="pf-bio">About you <span class="small">(optional)</span></label><textarea id="pf-bio" name="bio" maxlength="280" placeholder="Reader, poet, Premchand fan…">${esc(profile?.bio || "")}</textarea></div>
+            <div class="actions"><button class="btn" type="submit">Save</button></div>
+            <p class="status" role="status"></p>
+          </form>
+          <div class="set-list">
+            ${v4 ? `<div class="set-row">
+              <div><h3><label for="priv">Private profile</label></h3><p class="small">Only you see your profile page and Top 5. Reviews still show on book pages.</p></div>
+              <span class="switch"><input type="checkbox" role="switch" id="priv"${profile.is_private ? " checked" : ""}><span aria-hidden="true"></span></span>
+            </div>` : ""}
+            <div class="set-row">
+              <div><h3>Your profile link</h3><p class="small"><a href="reader.html#${esc(user.id)}">See your profile</a></p></div>
+              <button class="btn ghost sm" type="button" data-act="share">Copy link</button>
+            </div>
+            <div class="set-row col">
+              <div><h3>Your data</h3><p class="small">It's yours. Take a copy, or delete it all.</p></div>
+              <div class="set-acts">
+                <button class="btn ghost sm" type="button" data-act="download">Download my data</button>
+                <button class="btn ghost sm" type="button" data-act="signout">Sign out</button>
+                <button class="btn ghost sm danger" type="button" data-act="delete">Delete my account</button>
+              </div>
+            </div>
+            <p class="status" role="status" id="acct-status"></p>
+            <p class="small acct-legal">Read the <a href="privacy.html">Privacy Policy</a> and <a href="terms.html">Terms</a>.</p>
+          </div>
+        </div>
+      </div>`;
 
-    const drawCard = () => {
-      $("#acct-card").innerHTML = `<p class="small">Your shelf</p>
-        ${extras ? `<p class="acct-num"><b>${count("reading")}</b> reading now</p>` : ""}
-        <p class="acct-num"><b>${extras ? count("want") : hearts.length}</b> want to read</p>
-        ${extras ? `<p class="acct-num"><b>${count("finished")}</b> finished</p>` : ""}
-        <p class="acct-num"><b>${mine.length}</b> rated</p>
-        <div class="actions"><a class="btn" href="reader.html#${esc(user.id)}">See your profile</a>${extras ? `<button class="btn ghost" type="button" data-act="find">Add a book</button>` : `<a class="btn ghost" href="books.html">Find a book</a>`}</div>`;
+    /* ----- now reading ----- */
+    const drawNow = () => {
+      const el = $("#now");
+      if (!el) return;
+      const list = reading();
+      if (nowAt >= list.length) nowAt = 0;
+      if (!list.length) {
+        el.classList.add("empty");
+        el.innerHTML = `<div class="now-b"><p class="small">Now reading</p><h2 class="now-t">Nothing on the go.</h2>
+          <p class="small now-help">Mark a book as Reading now and it shows here, with your progress.</p>
+          ${nowMsg ? `<p class="now-msg">${nowMsg}</p>` : ""}
+          <div class="now-acts"><button class="btn sm" type="button" data-act="find">Find a book</button></div></div>`;
+        return;
+      }
+      el.classList.remove("empty");
+      const r = list[nowAt], i = info(r.slug), p = r.progress || 0;
+      el.innerHTML = `<div class="now-cv">${i.site ? coverLink(i.site) : anyCover(i)}</div>
+        <div class="now-b">
+          <p class="small">Now reading${list.length > 1 ? ` · ${nowAt + 1} of ${list.length}` : ""}</p>
+          <h2 class="now-t">${anyTitle(i)}</h2>
+          ${i.author ? `<p class="small"${lang(i.author)}>${esc(i.author)}</p>` : ""}
+          ${v4 ? (editing
+            ? `<div class="now-edit"><label class="sr" for="now-range">How far you've read</label><input id="now-range" type="range" min="0" max="100" step="5" value="${p}"><output for="now-range" id="now-out">${p}%</output></div>`
+            : `<div class="now-prog"><span class="now-bar" aria-hidden="true"><i style="width:${p}%"></i></span><span class="small">${p}%</span></div>`) : ""}
+          ${nowMsg ? `<p class="now-msg">${nowMsg}</p>` : ""}
+          <div class="now-acts">
+            ${v4 ? (editing ? `<button class="btn sm" type="button" data-now="save">Save</button><button class="btn ghost sm" type="button" data-now="cancel">Cancel</button>`
+                            : `<button class="btn ghost sm" type="button" data-now="edit">Update progress</button>`) : ""}
+            ${editing ? "" : `<button class="btn sm" type="button" data-now="done">Finished</button>`}
+            ${list.length > 1 && !editing ? `<button class="icon-btn" type="button" data-now="next" aria-label="Show the next book you're reading">→</button>` : ""}
+          </div>
+        </div>`;
+      $("#now-range")?.addEventListener("input", e => { $("#now-out").textContent = `${e.target.value}%`; });
     };
+
+    /* ----- yearly goal and the numbers beside it ----- */
+    const drawGoal = () => {
+      const el = $("#goal");
+      if (!el) return;
+      const g = profile.reading_goal, n = doneThisYear();
+      if (!g || goalEdit) {
+        el.innerHTML = `<form class="goal-form" id="goal-form" novalidate>
+          <label class="small" for="goal-n">Your ${yr} reading goal</label>
+          <div class="goal-row"><input id="goal-n" type="number" min="1" max="365" inputmode="numeric" value="${g || 12}"><span class="small">books</span>
+          <button class="btn sm" type="submit">Set</button>${g ? `<button class="link-btn" type="button" data-goal="cancel">Cancel</button>` : ""}</div>
+        </form>`;
+        return;
+      }
+      const C = 2 * Math.PI * 44, frac = Math.min(1, n / g);
+      el.innerHTML = `<div class="goal-ring" role="img" aria-label="${n} of ${g} books read in ${yr}">
+          <svg viewBox="0 0 100 100" aria-hidden="true"><circle class="rg-bg" cx="50" cy="50" r="44"/><circle class="rg-fg" cx="50" cy="50" r="44" stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${(C * (1 - frac)).toFixed(1)}"/></svg>
+          <span aria-hidden="true"><b>${n}</b>/${g}</span>
+        </div>
+        <div><p class="small">${yr} goal</p><p class="goal-t">${n >= g ? "Done. Well read." : `${g - n} to go`}</p><button class="link-btn" type="button" data-goal="edit">Change</button></div>`;
+    };
+    const drawStats = () => {
+      const el = $("#stats");
+      if (!el) return;
+      el.innerHTML = [[doneThisYear(), `finished in ${yr}`], [count("want"), "want to read"], [mine.length, "rated"]]
+        .map(([n, t]) => `<div><dt>${t}</dt><dd>${n}</dd></div>`).join("");
+    };
+
+    /* ----- shelves, search, Top 5 ----- */
     const moveSel = (slug, k) => `<label class="sr" for="mv-${esc(slug)}">Move to</label><select class="shelf-move" id="mv-${esc(slug)}" data-move="${esc(slug)}">${SHELVES.map(([v, t]) => `<option value="${v}"${v === k ? " selected" : ""}>${t}</option>`).join("")}<option value="">Remove</option></select>`;
     const drawShelves = () => {
-      $("#shelves").innerHTML = [SHELVES[1], SHELVES[0], SHELVES[2]].map(([k, t]) => {
-        const list = rows.filter(r => r.k === k).map(r => info(r.slug)).filter(Boolean);
-        return `<div><h3>${t} <span class="small">${list.length}</span></h3>${list.length
-          ? `<ul class="shelf-list">${list.map(i => `<li><div>${anyTitle(i)}<span class="small"${lang(i.author)}>${esc(i.author)}</span></div>${moveSel(i.slug, k)}</li>`).join("")}</ul>`
-          : `<p class="rv-empty">Nothing here yet.</p>`}</div>`;
-      }).join("");
+      const el = $("#shelves");
+      if (!el) return;
+      const list = rows.filter(r => r.k === shelfTab).map(r => info(r.slug)).filter(Boolean);
+      el.innerHTML = `<div class="tabs sub shelf-sub" role="group" aria-label="Which shelf">${[SHELVES[1], SHELVES[0], SHELVES[2]].map(([k, t]) => `<button type="button" data-shelf-tab="${k}" aria-pressed="${k === shelfTab}">${t} <span class="n">${count(k)}</span></button>`).join("")}</div>
+        ${list.length
+          ? `<ul class="shelf-list">${list.map(i => `<li><div>${anyTitle(i)}<span class="small"${lang(i.author)}>${esc(i.author)}</span></div>${moveSel(i.slug, shelfTab)}</li>`).join("")}</ul>`
+          : `<p class="rv-empty">Nothing here yet. Search above to add a book.</p>`}`;
     };
     const drawTop = () => {
+      const el = $("#t5");
+      if (!el) return;
       const ctl = (a, n, label, ok, sym) => `<button class="icon-btn" type="button" data-t5="${a}" data-n="${n}" aria-label="${label}"${ok ? "" : " disabled"}>${sym}</button>`;
-      $("#t5").innerHTML = (top.length ? `<ol class="t5">${top.map((s, n) => { const i = orRaw(s); return `<li><div class="t5-b">${anyTitle(i)}<span class="small"${lang(i.author)}>${esc(i.author)}</span></div>
+      el.innerHTML = (top.length ? `<ol class="t5">${top.map((s, n) => { const i = orRaw(s); return `<li><div class="t5-b">${anyTitle(i)}<span class="small"${lang(i.author)}>${esc(i.author)}</span></div>
           <span class="t5-ctl">${ctl("up", n, `Move ${esc(i.title)} up`, n > 0, "↑")}${ctl("down", n, `Move ${esc(i.title)} down`, n < top.length - 1, "↓")}${ctl("x", n, `Remove ${esc(i.title)}`, true, "×")}</span></li>`; }).join("")}</ol>` : "")
-        + (top.length < 5 ? `<p class="hint t5-hint">${top.length ? `Room for ${5 - top.length} more.` : "Your five favourite books, best first."} Search above, then tap <b>Top 5</b>.</p>` : "");
+        + `<p class="hint t5-hint">${top.length >= 5 ? "Your Top 5 is full." : top.length ? `Room for ${5 - top.length} more. Search above, then tap <b>Top 5</b>.` : "Your five favourite books, best first. Search above, then tap <b>Top 5</b>."} <a href="reader.html#${esc(user.id)}">See it on your profile</a>.</p>`;
     };
     const chip = (i, k, t) => `<button class="btn ghost sm" type="button" data-add="${k}" data-slug="${esc(i.slug)}" aria-pressed="${k === "top" ? top.includes(i.slug) : posOf(i.slug) === k}">${t}</button>`;
     const drawFind = () => {
-      $("#find-list").innerHTML = results.map(i => `<li>
+      const el = $("#find-list");
+      if (!el) return;
+      el.innerHTML = results.map(i => `<li>
           <div class="find-cv">${anyCover(i)}</div>
           <div class="find-b">
             <p class="find-t">${anyTitle(i)}</p>
@@ -472,8 +555,28 @@
           </div>
         </li>`).join("");
     };
+    const drawAll = () => { drawNow(); drawGoal(); drawStats(); drawShelves(); drawTop(); drawFind(); };
 
-    // Top 5 saves itself after every change, one save at a time
+    /* ----- tabs ----- */
+    const showTab = (k, focus) => {
+      tab = k;
+      $$("[data-tab]", root).forEach(b => { const on = b.dataset.tab === k; b.setAttribute("aria-selected", on); b.tabIndex = on ? 0 : -1; if (on && focus) b.focus(); });
+      $("#panel").setAttribute("aria-labelledby", `tab-${k}`);
+      $$("[data-pane]", root).forEach(p => { p.hidden = p.dataset.pane !== k; });
+      const fw = $("#find-wrap");
+      if (fw) fw.hidden = !["shelves", "top5"].includes(k);
+      try { history.replaceState(null, "", `#${k}`); } catch {}
+    };
+    $(".acct-tabs", root).addEventListener("click", e => { const b = e.target.closest("[data-tab]"); if (b) showTab(b.dataset.tab); });
+    $(".acct-tabs", root).addEventListener("keydown", e => {
+      if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+      e.preventDefault();
+      const ks = TABS.map(t => t[0]), i = ks.indexOf(tab);
+      const n = e.key === "Home" ? 0 : e.key === "End" ? ks.length - 1 : (i + (e.key === "ArrowRight" ? 1 : -1) + ks.length) % ks.length;
+      showTab(ks[n], true);
+    });
+
+    /* ----- saving ----- */
     let saving = Promise.resolve();
     const saveTop = () => {
       const picks = [...top], st = $("#t5-status");
@@ -487,29 +590,117 @@
     };
     const moveTo = async (slug, k) => {
       const cur = posOf(slug);
-      if (cur === k) return;
+      if (cur === k) return true;
+      const now = new Date().toISOString();
       rows = rows.filter(r => r.slug !== slug);
-      if (k) rows.unshift({ slug, k, at: new Date().toISOString() });
+      if (k) rows.unshift({ slug, k, at: now, progress: k === "finished" ? 100 : 0, done: k === "finished" ? now : null });
       if (shelfK(k)) shelf[slug] = k; else delete shelf[slug];
       if (bookOf(slug)) { // keep this browser's heart list in step for PaperSoul's books
         const l = P.getList().filter(s => s !== slug);
         if (k === "want") l.push(slug);
         try { localStorage.setItem(P.LIST, JSON.stringify(l)); } catch {}
       }
-      drawShelves(); drawFind(); drawCard();
+      drawAll();
       const ops = [];
       if (cur === "want") ops.push(sb.from("hearts").delete().eq("user_id", user.id).eq("book_slug", slug));
       if (shelfK(cur) && !shelfK(k)) ops.push(sb.from("shelves").delete().eq("user_id", user.id).eq("book_slug", slug));
       if (k === "want") ops.push(sb.from("hearts").upsert({ user_id: user.id, book_slug: slug }, { onConflict: "user_id,book_slug", ignoreDuplicates: true }));
       if (shelfK(k)) ops.push(sb.from("shelves").upsert({ user_id: user.id, book_slug: slug, status: k }, { onConflict: "user_id,book_slug" }));
       const res = await Promise.all(ops);
-      if (res.some(r => r.error)) $("#find-status").textContent = "Something didn't save. Please refresh the page and try again.";
-      else if (k) track(`shelf-${k}`);
+      if (res.some(r => r.error)) { const st = $("#find-status") || $("#share-status"); st.textContent = "Something didn't save. Please refresh the page and try again."; return false; }
+      if (k) track(`shelf-${k}`);
+      return true;
     };
 
-    drawCard();
+    drawAll();
+    showTab(tab);
+
+    /* ----- clicks anywhere on the page ----- */
+    const shareStatus = $("#share-status");
+    root.onclick = async e => {
+      const t = e.target;
+      const nowBtn = t.closest("[data-now]");
+      if (nowBtn) {
+        const list = reading(), r = list[nowAt], a = nowBtn.dataset.now;
+        nowMsg = "";
+        if (a === "next") { nowAt = (nowAt + 1) % list.length; editing = false; }
+        if (a === "edit") editing = true;
+        if (a === "cancel") editing = false;
+        if (a === "save" && r) {
+          const v = +$("#now-range").value, was = r.progress;
+          r.progress = v; editing = false; drawNow();
+          const { error } = await sb.from("shelves").update({ progress: v }).eq("user_id", user.id).eq("book_slug", r.slug);
+          if (error) { r.progress = was; nowMsg = "That didn't save. Please try again."; }
+          else track("progress-updated");
+        }
+        if (a === "done" && r) {
+          const i = info(r.slug);
+          if (await moveTo(r.slug, "finished")) {
+            nowMsg = `Finished <b${lang(i.title)}>${esc(i.title)}</b>. ${i.site ? `<a href="book.html#${esc(i.slug)}">Rate it</a>` : "Well read."}`;
+            track("book-finished");
+          }
+        }
+        drawNow();
+        return;
+      }
+      const g = t.closest("[data-goal]");
+      if (g) { goalEdit = g.dataset.goal === "edit"; drawGoal(); if (goalEdit) $("#goal-n")?.focus(); return; }
+      const st = t.closest("[data-shelf-tab]");
+      if (st) { shelfTab = st.dataset.shelfTab; drawShelves(); return; }
+      if (t.closest("[data-clear]")) { results = []; drawFind(); $("#find-status").textContent = ""; $("#find-q").value = ""; return; }
+
+      const act = t.closest("[data-act]")?.dataset.act;
+      if (act === "find") { showTab("shelves"); $("#find-q")?.focus(); $(".acct-tabs", root).scrollIntoView({ behavior: "smooth", block: "start" }); }
+      if (act === "share") {
+        if (navigator.share && matchMedia("(pointer: coarse)").matches) { try { await navigator.share({ title: `${name()} on PaperSoul`, url: profileUrl }); } catch {} return; }
+        try { await navigator.clipboard.writeText(profileUrl); shareStatus.textContent = "Link to your profile copied."; }
+        catch { shareStatus.innerHTML = `Your profile link: <a href="reader.html#${esc(user.id)}">${esc(profileUrl)}</a>`; }
+        setTimeout(() => { shareStatus.textContent = ""; }, 4000);
+      }
+      if (act === "download") {
+        const [tv, mv] = await Promise.all([
+          sb.from("tot_votes").select("pair_key, pick, created_at").eq("user_id", user.id),
+          sb.from("month_votes").select("month, book_slug, updated_at").eq("user_id", user.id)
+        ]);
+        const data = { email: user.email, joined: user.created_at, profile, ratings: mine, shelves: rows.map(r => ({ book: r.slug, title: orRaw(r.slug).title, shelf: r.k, since: r.at, progress: r.progress, finished: r.done })), top_five: top.map((s, n) => ({ place: n + 1, book: s, title: orRaw(s).title })), this_or_that: tv.data || [], monthly_votes: mv.data || [], exported: new Date().toISOString() };
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+        a.download = "papersoul-my-data.json";
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      }
+      if (act === "signout") { await sb.auth.signOut(); location.href = "index.html"; }
+      if (act === "delete") {
+        const ast = $("#acct-status");
+        if (!confirm("Delete your PaperSoul account?\n\nYour profile, ratings, reviews, shelves, Top 5 and votes will be removed for good. This can't be undone.")) return;
+        ast.textContent = "Deleting…";
+        const { error } = await sb.rpc("delete_my_account");
+        if (error) { ast.textContent = `That didn't work. Please write to ${C.email || "us"} and we'll delete it by hand.`; return; }
+        await sb.auth.signOut();
+        try { localStorage.removeItem(P.LIST); localStorage.removeItem(CONSENT); } catch {}
+        location.replace("index.html");
+      }
+    };
+
+    /* ----- forms ----- */
+    $("#goal")?.addEventListener("submit", async e => {
+      e.preventDefault();
+      const n = Math.round(+$("#goal-n").value);
+      if (!(n >= 1 && n <= 365)) { $("#goal-n").setAttribute("aria-invalid", "true"); $("#goal-n").focus(); return; }
+      const { error } = await sb.from("profiles").update({ reading_goal: n }).eq("id", user.id);
+      if (error) { shareStatus.textContent = "That didn't save. Please try again."; return; }
+      profile.reading_goal = n; goalEdit = false;
+      drawGoal();
+      track("goal-set");
+    });
+    $("#priv")?.addEventListener("change", async e => {
+      const on = e.target.checked, ast = $("#acct-status");
+      const { error } = await sb.from("profiles").update({ is_private: on }).eq("id", user.id);
+      if (error) { e.target.checked = !on; ast.textContent = "That didn't save. Please try again."; return; }
+      profile.is_private = on;
+      ast.textContent = on ? "Your profile is private now." : "Your profile is public again.";
+    });
     if (extras) {
-      drawShelves(); drawTop();
       let seq = 0;
       $("#find-form").addEventListener("submit", async e => {
         e.preventDefault();
@@ -521,38 +712,38 @@
           if (my !== seq) return; // a newer search is on its way
           results = r;
           drawFind();
-          st.innerHTML = r.length ? `${r.length} found. <span class="find-credit">Book search by ${searchedWith}.</span>` : "Nothing found. Try the author's name, or fewer words.";
+          st.innerHTML = r.length ? `${r.length} found <span class="find-credit">· search by ${searchedWith}</span> · <button class="link-btn" type="button" data-clear>Clear</button>` : "Nothing found. Try the author's name, or fewer words.";
         } catch { if (my === seq) st.textContent = "Search isn't working right now. Please try again in a minute."; }
       });
       $("#find-list").addEventListener("click", async e => {
         const b = e.target.closest("[data-add]");
         if (!b) return;
+        e.stopPropagation();
         const i = results.find(r => r.slug === b.dataset.slug), k = b.dataset.add, st = $("#find-status");
         if (!i) return;
         if (!(await keepExt(i))) { st.textContent = "That didn't save. Please try again."; return; }
         if (k === "top") {
-          if (top.includes(i.slug)) { top = top.filter(s => s !== i.slug); st.textContent = "Taken out of your Top 5."; }
-          else if (top.length >= 5) { st.textContent = "Your Top 5 is full. Remove one below first."; return; }
-          else { top.push(i.slug); st.textContent = `Added to your Top 5 at number ${top.length}.`; }
+          if (top.includes(i.slug)) top = top.filter(s => s !== i.slug);
+          else if (top.length >= 5) { st.textContent = "Your Top 5 is full. Remove one first."; return; }
+          else top.push(i.slug);
           drawTop(); drawFind(); saveTop();
           return;
         }
         const next = posOf(i.slug) === k ? "" : k; // tapping the shelf it's on takes it off
+        if (next) shelfTab = next;
         await moveTo(i.slug, next);
-        st.textContent = next ? `Added to ${SHELVES.find(s => s[0] === next)[1]}.` : "Taken off your shelves.";
       });
       $("#shelves").addEventListener("change", e => { const s = e.target.closest("[data-move]"); if (s) moveTo(s.dataset.move, s.value); });
       $("#t5").addEventListener("click", e => {
         const b = e.target.closest("[data-t5]");
         if (!b) return;
-        const n = +b.dataset.n;
-        if (b.dataset.t5 === "x") top.splice(n, 1);
-        else { const m = b.dataset.t5 === "up" ? n - 1 : n + 1; [top[n], top[m]] = [top[m], top[n]]; }
+        const n = +b.dataset.n, a = b.dataset.t5;
+        if (a === "x") top.splice(n, 1);
+        else { const m = a === "up" ? n - 1 : n + 1; [top[n], top[m]] = [top[m], top[n]]; }
         drawTop(); drawFind(); saveTop();
-        $(`[data-t5="${b.dataset.t5}"][data-n="${b.dataset.t5 === "up" ? n - 1 : b.dataset.t5 === "down" ? n + 1 : n}"]`, $("#t5"))?.focus(); // keep the keyboard where it was
+        $(`[data-t5="${a}"][data-n="${a === "up" ? n - 1 : a === "down" ? n + 1 : n}"]`, $("#t5"))?.focus(); // keep the keyboard where it was
       });
     }
-
     const pf = $("#pf"), pst = $("[role=status]", pf);
     pf.addEventListener("submit", async e => {
       e.preventDefault();
@@ -568,35 +759,6 @@
       $(".acct-head em").textContent = dn;
       pst.textContent = "Saved.";
     });
-    if (location.hash === "#top5") $("#top5")?.scrollIntoView({ block: "start" });
-
-    const ast = $("#acct-status");
-    root.onclick = async e => {
-      const act = e.target.closest("[data-act]")?.dataset.act;
-      if (act === "find") { $("#find")?.scrollIntoView({ behavior: "smooth", block: "start" }); $("#find-q")?.focus({ preventScroll: true }); }
-      if (act === "download") {
-        const [tv, mv] = await Promise.all([
-          sb.from("tot_votes").select("pair_key, pick, created_at").eq("user_id", user.id),
-          sb.from("month_votes").select("month, book_slug, updated_at").eq("user_id", user.id)
-        ]);
-        const data = { email: user.email, joined: user.created_at, profile, ratings: mine, shelves: rows.map(r => ({ book: r.slug, title: orRaw(r.slug).title, shelf: r.k, since: r.at })), top_five: top.map((s, n) => ({ place: n + 1, book: s, title: orRaw(s).title })), this_or_that: tv.data || [], monthly_votes: mv.data || [], exported: new Date().toISOString() };
-        const a = document.createElement("a");
-        a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
-        a.download = "papersoul-my-data.json";
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-      }
-      if (act === "signout") { await sb.auth.signOut(); location.href = "index.html"; }
-      if (act === "delete") {
-        if (!confirm("Delete your PaperSoul account?\n\nYour profile, ratings, reviews, shelves, Top 5 and votes will be removed for good. This can't be undone.")) return;
-        ast.textContent = "Deleting…";
-        const { error } = await sb.rpc("delete_my_account");
-        if (error) { ast.textContent = `That didn't work. Please write to ${C.email || "us"} and we'll delete it by hand.`; return; }
-        await sb.auth.signOut();
-        try { localStorage.removeItem(P.LIST); localStorage.removeItem(CONSENT); } catch {}
-        location.replace("index.html");
-      }
-    };
   };
 
   /* ---------- community: the monthly vote ---------- */
@@ -727,18 +889,23 @@
     const missing = () => { root.innerHTML = `<h1>Reader not found.</h1><div class="actions"><a class="btn" href="books.html">See the books</a></div>`; document.title = "Not found | PaperSoul"; };
     if (!/^[0-9a-f-]{36}$/i.test(id)) return missing();
     const [pf, tf, rt] = await Promise.all([
-      sb.from("profiles").select("display_name, bio, created_at").eq("id", id).maybeSingle(),
+      sb.from("profiles").select("*").eq("id", id).maybeSingle(),
       sb.from("top_five").select("place, book_slug").eq("user_id", id).order("place"),
       sb.from("ratings").select("book_slug, stars, review, updated_at").eq("user_id", id).order("updated_at", { ascending: false }).limit(100)
     ]);
     if (decodeURIComponent(location.hash.slice(1)) !== id) return; // moved on meanwhile
     if (!pf.data) return missing();
     const who = pf.data.display_name || "Reader", me = user?.id === id;
+    if (pf.data.is_private && !me) {
+      document.title = `${who} | PaperSoul`;
+      root.innerHTML = `<p class="crumbs">Reader</p><h1${lang(who)}>${esc(who)}</h1><p class="lede">This reader keeps their profile private.</p><div class="actions"><a class="btn ghost" href="books.html">See the books</a></div>`;
+      return;
+    }
     await loadExt((tf.data || []).map(r => r.book_slug));
     const top = (tf.data || []).filter(r => info(r.book_slug)), rated = (rt.data || []).filter(r => bookOf(r.book_slug));
     document.title = `${who} | PaperSoul`;
     root.innerHTML = `
-      <p class="crumbs">Reader${me ? " · this is how others see you" : ""}</p>
+      <p class="crumbs">Reader${me ? (pf.data.is_private ? " · your profile is private, so only you see this" : " · this is how others see you") : ""}</p>
       <h1${lang(who)}>${esc(who)}</h1>
       ${pf.data.bio ? `<p class="lede"${lang(pf.data.bio)}>${esc(pf.data.bio)}</p>` : ""}
       <p class="small reader-since">Reading with PaperSoul since ${new Date(pf.data.created_at).toLocaleDateString("en-IN", { month: "long", year: "numeric" })}</p>
