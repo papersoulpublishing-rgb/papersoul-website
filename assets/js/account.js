@@ -1215,18 +1215,19 @@
 
   /* ---------- Books & Authors page: search any book or author, and rate it ---------- */
   const booksSearch = () => {
-    const wrap = $("#bfind");
-    if (!wrap || wrap.dataset.on) return;
-    wrap.dataset.on = "1";
-    wrap.hidden = false;
+    const wrap = $("#bfind"), form = $("#bfind-form");
+    if (!wrap || !form || form.dataset.on) return;
+    form.dataset.on = "1";
+    form.hidden = false; // results show under the heading only while there's a search
     const fq = $("#bfind-q"), st = $("#bfind-status"), list = $("#bfind-list");
     let seq = 0, timer = 0;
     const row = (cv, title, sub, key) => `<li><div class="find-cv">${cv}</div><div class="find-b"><p class="find-t">${title}</p><p class="small">${sub}</p><div class="r2 row" data-r2="${key}"></div></div></li>`;
-    const clear = () => { seq++; clearTimeout(timer); list.innerHTML = ""; st.textContent = ""; };
+    const clear = () => { seq++; clearTimeout(timer); list.innerHTML = ""; st.textContent = ""; wrap.hidden = true; };
     const run = async () => {
       const q = fq.value.trim(), my = ++seq;
       clearTimeout(timer);
       if (q.length < 2) return clear();
+      wrap.hidden = false;
       st.textContent = "Searching…";
       const [ra, rb] = await Promise.allSettled([searchAuthors(q), searchBooks(q)]);
       if (my !== seq) return; // a newer search is on its way

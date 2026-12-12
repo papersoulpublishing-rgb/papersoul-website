@@ -30,9 +30,13 @@
 <section class="page compact wrap" id="books">
     <div class="books-top" data-reveal>
       <div>
-        <h1>Books.</h1>
+        <h1>Books &amp; Authors.</h1>
         <p class="small">What readers are adding, and our own.</p>
       </div>
+      <form class="find-form bt-search" id="bfind-form" role="search" novalidate hidden>
+        <label class="sr" for="bfind-q">Search books &amp; authors</label>
+        <div class="si-row"><input id="bfind-q" type="search" maxlength="120" placeholder="Search books &amp; authors" autocomplete="off"><button class="btn" type="submit">Search</button></div>
+      </form>
       <div class="bar">
         <div class="tabs" role="group" aria-label="Show">
           <button data-view="all" aria-pressed="true">All</button>
@@ -42,18 +46,14 @@
       </div>
     </div>
     <div class="find books-find" id="bfind" hidden>
-      <form class="find-form" id="bfind-form" role="search" novalidate>
-        <label class="sr" for="bfind-q">Search books &amp; authors</label>
-        <div class="si-row"><input id="bfind-q" type="search" maxlength="120" placeholder="Search books &amp; authors" autocomplete="off"><button class="btn" type="submit">Search</button></div>
-      </form>
       <p class="status" role="status" id="bfind-status"></p>
       <ul class="find-list" id="bfind-list"></ul>
     </div>
+    <div id="catalogue"></div>
     <a class="quiz-cta" href="#quiz" data-quiz data-reveal>
       <span><b>Not sure what to read?</b> Five quick questions, one book for you.</span>
       <span class="qc-go">Take the quiz</span>
     </a>
-    <div id="catalogue"></div>
   </section>
 
   <section class="sec wrap" id="how-we-choose">

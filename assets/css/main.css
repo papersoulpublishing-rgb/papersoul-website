@@ -880,3 +880,13 @@ button.tot-side:hover, a.tot-side:hover { transform: translateY(-4px); border-co
 .os-go { flex: none; font: 500 14px/1 var(--sans); color: var(--accent); }
 @media (max-width: 560px) { .os-go { font-size: 0; } .os-go span { font-size: 20px; } }
 .trend-grid .cap .ours-tag { margin-bottom: 6px; }
+
+/* Books & Authors header: title, search and tabs on one line, so Trending shows straight away */
+.books-top { gap: 16px 28px; }
+.bt-search { flex: 1 1 260px; max-width: 420px; }
+.bt-search .si-row { flex-direction: row; }
+.bt-search .si-row input { padding: 11px 18px; }
+.bt-search .btn { padding: 11px 18px; }
+.books-find { margin: 0 0 32px; }
+#catalogue + .quiz-cta { margin: clamp(40px, 5vw, 56px) 0 0; }
+@media (max-width: 1100px) { .bt-search { order: 3; flex-basis: 100%; max-width: none; } }
