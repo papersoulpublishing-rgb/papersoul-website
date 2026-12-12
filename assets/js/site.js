@@ -316,6 +316,7 @@
             ${facts(b)}
             <p class="pick">${note(b)} ${esc(b.availability || "")}</p>
             <div class="actions">${b.buy ? `<a class="btn" href="${esc(b.buy.url)}" target="_blank" rel="noopener">${esc(b.buy.label)}</a>` : ""}${heart(b, true)}<a class="btn ghost" href="community.html">Talk about it</a></div>
+            <div class="shelf-pick" data-shelf="${esc(b.slug)}" hidden></div>
             <p class="book-stats" data-stats="${esc(b.slug)}" hidden></p>
             ${bookShare(b)}
           </div>
@@ -483,7 +484,7 @@
     }
   });
   /* ---------- accounts: loaded only once Supabase is set in config.js ---------- */
-  window.PS = { D, esc, lang, authorOf, track, getList, LIST };
+  window.PS = { D, esc, lang, authorOf, track, getList, LIST, cover, coverLink, reveal, year, lineupMonth: fill.when };
   if (C.supabaseUrl && C.supabaseKey) {
     const s = document.createElement("script");
     s.src = "assets/js/account.js";

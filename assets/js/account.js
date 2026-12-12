@@ -1,8 +1,9 @@
-/* PaperSoul accounts: sign-in, profile, ratings and reviews, and "Want to read" hearts kept on every device.
+/* PaperSoul accounts: sign-in, profile, ratings and reviews, "Want to read" hearts kept on every device,
+   reading shelves, My Top 5 and public reader profiles, and the community's monthly vote and This or That.
    site.js loads this only when supabaseUrl and supabaseKey are set in config.js. */
 (async () => {
   const C = window.PS_CONFIG || {}, P = window.PS;
-  const { D, esc, lang, track } = P;
+  const { D, esc, lang, track, cover, coverLink, reveal } = P;
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const page = document.body.dataset.page;
@@ -24,11 +25,42 @@
   });
 
   let user = null, profile = null, synced = null;
+  let shelf = {}, shelfOK = false; // "reading" or "finished" per book; "Want to read" is the heart list
   const stats = {};
   const name = () => profile?.display_name || "Reader";
   const when = d => new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
   const starRow = n => `<span class="rv-stars" role="img" aria-label="${n} out of 5">${"★".repeat(n)}<span>${"★".repeat(5 - n)}</span></span>`;
   const bookOf = slug => D.books.find(b => b.slug === slug);
+  const authorName = b => P.authorOf(b)?.name || "";
+  const titleLink = slug => { const b = bookOf(slug); return `<a href="book.html#${esc(slug)}"${lang(b?.title)}>${esc(b?.title || slug)}</a>`; };
+  const reads = D.books.filter(b => !b.ours);
+  const SHELVES = [["want", "Want to read"], ["reading", "Reading now"], ["finished", "Finished"]];
+
+  // "2026-12" for the month on the Books page; the monthly vote belongs to it
+  const monthKey = () => {
+    const L = D.lineup || {}, d = new Date(`${L.month} 1, ${L.year}`);
+    const t = isNaN(d) ? new Date() : d;
+    return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}`;
+  };
+  // "2026-w50": This or That changes every Monday
+  const weekKey = (d = new Date()) => {
+    const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+    t.setUTCDate(t.getUTCDate() + 4 - (t.getUTCDay() || 7));
+    const y = t.getUTCFullYear(), w = Math.ceil(((t - Date.UTC(y, 0, 1)) / 864e5 + 1) / 7);
+    return `${y}-w${String(w).padStart(2, "0")}`;
+  };
+  // The same five pairs for everyone this week, from a shuffle seeded by the week
+  const weekPairs = wk => {
+    let h = 1779033703 ^ wk.length;
+    for (const c of wk) { h = Math.imul(h ^ c.charCodeAt(0), 3432918353); h = h << 13 | h >>> 19; }
+    const rnd = () => { h = Math.imul(h ^ h >>> 16, 2246822507); h = Math.imul(h ^ h >>> 13, 3266489909); return ((h ^= h >>> 16) >>> 0) / 4294967296; };
+    const bs = [...reads];
+    for (let i = bs.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [bs[i], bs[j]] = [bs[j], bs[i]]; }
+    const out = [];
+    for (let i = 0; i + 1 < bs.length && out.length < 5; i += 2) out.push({ key: `${wk}:${[bs[i].slug, bs[i + 1].slug].sort().join("~")}`, a: bs[i], b: bs[i + 1] });
+    return out;
+  };
+  const pct = (n, all) => all ? Math.round(n / all * 100) : 0;
 
   /* ---------- header: "Sign in", or your initial and name ---------- */
   const navUl = $("#nav ul");
@@ -81,16 +113,71 @@
   addEventListener("ps-list", async e => {
     const d = e.detail;
     if (!d || !user) return;
+    drawShelf(d.slug);
     if (stats[d.slug]) { stats[d.slug].hearts = Math.max(0, stats[d.slug].hearts + (d.on ? 1 : -1)); drawStats(d.slug); }
     if (d.on) await sb.from("hearts").upsert({ user_id: user.id, book_slug: d.slug }, { onConflict: "user_id,book_slug", ignoreDuplicates: true });
     else await sb.from("hearts").delete().eq("user_id", user.id).eq("book_slug", d.slug);
+    // a book sits on one shelf: hearting it again takes it off "Reading now" or "Finished"
+    if (d.on && shelf[d.slug]) {
+      delete shelf[d.slug];
+      drawShelf(d.slug);
+      await sb.from("shelves").delete().eq("user_id", user.id).eq("book_slug", d.slug);
+    }
   });
 
+  const loadShelves = async () => {
+    const { data, error } = await sb.from("shelves").select("book_slug, status").eq("user_id", user.id);
+    shelfOK = !error;
+    shelf = Object.fromEntries((data || []).map(r => [r.book_slug, r.status]));
+  };
+
   const setUser = async u => {
-    user = u; profile = null;
-    if (user) { await loadProfile(); await syncHearts(); }
+    user = u; profile = null; shelf = {};
+    if (user) { await Promise.all([loadProfile(), loadShelves()]); await syncHearts(); }
     drawChip();
   };
+
+  /* ---------- book page: Want to read, Reading now, Finished ---------- */
+  const shelfOf = slug => shelf[slug] || (P.getList().includes(slug) ? "want" : "");
+  const drawShelf = slug => {
+    const el = $(`[data-shelf="${CSS.escape(slug)}"]`);
+    if (!el) return;
+    const big = $(`#book .actions [data-want="${CSS.escape(slug)}"]`);
+    const ok = !!user && shelfOK;
+    el.hidden = !ok;
+    if (big) big.hidden = ok; // signed in, the three shelves replace the single heart
+    if (!ok) return;
+    const cur = shelfOf(slug);
+    el.innerHTML = `<div class="tabs shelf-tabs" role="group" aria-label="Your shelf">${SHELVES.map(([k, t]) => `<button type="button" data-shelf-set="${k}" aria-pressed="${cur === k}">${t}</button>`).join("")}</div>
+      ${cur === "finished" ? `<button class="link-btn" type="button" data-goto-rate>Rate it</button>` : ""}`;
+  };
+  // the heart button does the work, so the list, the counts and GoatCounter stay in step
+  const setHeart = (slug, on) => {
+    if (P.getList().includes(slug) !== on) $(`[data-want="${CSS.escape(slug)}"]`)?.click();
+  };
+  const setShelf = async (slug, k) => {
+    const next = shelfOf(slug) === k ? "" : k, was = shelf[slug];
+    if (next === "reading" || next === "finished") {
+      shelf[slug] = next;
+      setHeart(slug, false);
+      drawShelf(slug);
+      const { error } = await sb.from("shelves").upsert({ user_id: user.id, book_slug: slug, status: next }, { onConflict: "user_id,book_slug" });
+      if (error) { if (was) shelf[slug] = was; else delete shelf[slug]; drawShelf(slug); return; }
+      track(`shelf-${next}/${slug}`);
+      return;
+    }
+    if (was) {
+      delete shelf[slug];
+      sb.from("shelves").delete().eq("user_id", user.id).eq("book_slug", slug);
+    }
+    setHeart(slug, next === "want");
+    drawShelf(slug);
+  };
+  document.addEventListener("click", e => {
+    const s = e.target.closest("[data-shelf-set]");
+    if (s && user) return setShelf(s.closest("[data-shelf]").dataset.shelf, s.dataset.shelfSet);
+    if (e.target.closest("[data-goto-rate]")) $("#ratings")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  });
 
   /* ---------- book page: totals, your rating, everyone's reviews ---------- */
   const drawStats = slug => {
@@ -116,7 +203,7 @@
   const reviewItem = r => {
     const who = r.profiles?.display_name || "Reader", me = user && r.user_id === user.id;
     return `<article class="review${me ? " mine" : ""}">
-        <header><b${lang(who)}>${esc(who)}${me ? " <em>(you)</em>" : ""}</b>${starRow(r.stars)}<time class="small" datetime="${esc(r.updated_at)}">${when(r.updated_at)}</time></header>
+        <header><b><a class="rv-who" href="reader.html#${esc(r.user_id)}"${lang(who)}>${esc(who)}</a>${me ? " <em>(you)</em>" : ""}</b>${starRow(r.stars)}<time class="small" datetime="${esc(r.updated_at)}">${when(r.updated_at)}</time></header>
         <p${lang(r.review)}>${esc(r.review)}</p>
         ${me || !C.email ? "" : `<a class="small rv-report" href="mailto:${esc(C.email)}?subject=${encodeURIComponent(`Report a review on ${r.book_slug}`)}&body=${encodeURIComponent(`Review by ${who}, ${when(r.updated_at)}.\n\nWhat's wrong with it:\n`)}">Report</a>`}
       </article>`;
@@ -126,6 +213,7 @@
     const sec = $("#ratings");
     if (!sec) return;
     const slug = sec.dataset.book;
+    drawShelf(slug);
     const [st, rv, my] = await Promise.all([
       sb.from("book_stats").select("hearts, ratings, avg_stars").eq("book_slug", slug).maybeSingle(),
       sb.from("ratings").select("user_id, book_slug, stars, review, updated_at, profiles(display_name)").eq("book_slug", slug).neq("review", "").order("updated_at", { ascending: false }).limit(50),
@@ -214,12 +302,22 @@
   /* ---------- account page ---------- */
   const accountPage = async () => {
     const root = $("#account");
-    if (!user) { try { localStorage.setItem(RETURN, "account.html"); } catch {} return location.replace("signin.html"); }
-    const [rt, ht] = await Promise.all([
+    if (!user) { try { localStorage.setItem(RETURN, SAFE.test("account.html" + location.hash) ? "account.html" + location.hash : "account.html"); } catch {} return location.replace("signin.html"); }
+    const [rt, ht, sh, tf] = await Promise.all([
       sb.from("ratings").select("book_slug, stars, review, updated_at").eq("user_id", user.id).order("updated_at", { ascending: false }),
-      sb.from("hearts").select("book_slug, created_at").eq("user_id", user.id)
+      sb.from("hearts").select("book_slug, created_at").eq("user_id", user.id).order("created_at", { ascending: false }),
+      sb.from("shelves").select("book_slug, status, updated_at").eq("user_id", user.id).order("updated_at", { ascending: false }),
+      sb.from("top_five").select("place, book_slug").eq("user_id", user.id).order("place")
     ]);
-    const mine = rt.data || [], hearts = ht.data || [];
+    const mine = rt.data || [], hearts = ht.data || [], shelves = sh.data || [], top = tf.data || [];
+    const extras = !sh.error && !tf.error; // false until the part 2 tables exist
+    const onShelf = k => k === "want" ? hearts : shelves.filter(r => r.status === k);
+    const shelfCol = ([k, t]) => {
+      const rows = onShelf(k).filter(r => bookOf(r.book_slug));
+      return `<div><h3>${t} <span class="small">${rows.length}</span></h3>${rows.length ? `<ul class="shelf-list">${rows.map(r => `<li>${titleLink(r.book_slug)}<span class="small"${lang(authorName(bookOf(r.book_slug)))}>${esc(authorName(bookOf(r.book_slug)))}</span></li>`).join("")}</ul>` : `<p class="rv-empty">Nothing here yet.</p>`}</div>`;
+    };
+    const opts = sel => `<option value="">Choose a book</option>${["Hindi", "English"].map(l => `<optgroup label="${l}">${D.books.filter(b => b.lang === l).map(b => `<option value="${esc(b.slug)}"${b.slug === sel ? " selected" : ""}>${esc(b.title)}</option>`).join("")}</optgroup>`).join("")}`;
+    const topAt = n => top.find(r => r.place === n)?.book_slug || "";
     root.innerHTML = `
       <div class="acct-head">
         <p class="small">Signed in as ${esc(user.email || "you")}</p>
@@ -236,11 +334,26 @@
         </form>
         <aside class="mail-card acct-card">
           <p class="small">Your shelf</p>
+          ${extras ? `<p class="acct-num"><b>${onShelf("reading").length}</b> reading now</p>` : ""}
           <p class="acct-num"><b>${hearts.length}</b> want to read</p>
+          ${extras ? `<p class="acct-num"><b>${onShelf("finished").length}</b> finished</p>` : ""}
           <p class="acct-num"><b>${mine.length}</b> rated</p>
-          <div class="actions"><a class="btn" href="books.html#my-list">Open your list</a><a class="btn ghost" href="books.html">Find a book</a></div>
+          <div class="actions"><a class="btn" href="reader.html#${esc(user.id)}">See your profile</a><a class="btn ghost" href="books.html">Find a book</a></div>
         </aside>
       </div>
+      ${extras ? `<section class="sec">
+        <div class="more-h"><h2>Your shelves.</h2><span class="small">Only you can see these.</span></div>
+        <div class="shelves">${[SHELVES[1], SHELVES[0], SHELVES[2]].map(shelfCol).join("")}</div>
+      </section>
+      <section class="sec" id="top5">
+        <form class="t5-form" id="t5" novalidate>
+          <div class="more-h"><h2>Your Top 5.</h2><span class="small">Shown on your profile.</span></div>
+          <p class="hint">Your five favourite books, best first.</p>
+          <ol class="t5">${[1, 2, 3, 4, 5].map(n => `<li><label class="sr" for="t5-${n}">Number ${n}</label><select id="t5-${n}">${opts(topAt(n))}</select></li>`).join("")}</ol>
+          <div class="actions"><button class="btn" type="submit">Save my Top 5</button></div>
+          <p class="status" role="status"></p>
+        </form>
+      </section>` : ""}
       <section class="sec">
         <div class="more-h"><h2>Your ratings.</h2></div>
         ${mine.length ? `<ul class="my-ratings">${mine.map(r => { const b = bookOf(r.book_slug); return `<li><a href="book.html#${esc(r.book_slug)}"${lang(b?.title)}>${esc(b?.title || r.book_slug)}</a>${starRow(r.stars)}<time class="small">${when(r.updated_at)}</time></li>`; }).join("")}</ul>` : `<p class="rv-empty">Nothing rated yet. Open any book and give it stars.</p>`}
@@ -273,11 +386,34 @@
       pst.textContent = "Saved.";
     });
 
+    const t5 = $("#t5");
+    t5?.addEventListener("submit", async e => {
+      e.preventDefault();
+      const st = $("[role=status]", t5);
+      const picks = $$("select", t5).map(s => s.value).filter(Boolean);
+      if (new Set(picks).size !== picks.length) { st.textContent = "Each book can only be in your Top 5 once."; return; }
+      $("button[type=submit]", t5).disabled = true;
+      st.textContent = "Saving…";
+      const del = await sb.from("top_five").delete().eq("user_id", user.id);
+      const ins = !del.error && picks.length ? await sb.from("top_five").insert(picks.map((book_slug, i) => ({ user_id: user.id, place: i + 1, book_slug }))) : {};
+      $("button[type=submit]", t5).disabled = false;
+      if (del.error || ins.error) { st.textContent = "That didn't save. Please try again."; return; }
+      // close the gaps, so the order on screen matches what was saved
+      $$("select", t5).forEach((s, i) => { s.value = picks[i] || ""; });
+      st.innerHTML = picks.length ? `Saved. <a href="reader.html#${esc(user.id)}">See it on your profile</a>.` : "Cleared.";
+      track("top-five-saved");
+    });
+    if (location.hash === "#top5") $("#top5")?.scrollIntoView({ block: "start" });
+
     const ast = $("#acct-status");
     root.onclick = async e => {
       const act = e.target.closest("[data-act]")?.dataset.act;
       if (act === "download") {
-        const data = { email: user.email, joined: user.created_at, profile, ratings: mine, want_to_read: hearts, exported: new Date().toISOString() };
+        const [tv, mv] = await Promise.all([
+          sb.from("tot_votes").select("pair_key, pick, created_at").eq("user_id", user.id),
+          sb.from("month_votes").select("month, book_slug, updated_at").eq("user_id", user.id)
+        ]);
+        const data = { email: user.email, joined: user.created_at, profile, ratings: mine, want_to_read: hearts, shelves, top_five: top, this_or_that: tv.data || [], monthly_votes: mv.data || [], exported: new Date().toISOString() };
         const a = document.createElement("a");
         a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
         a.download = "papersoul-my-data.json";
@@ -286,7 +422,7 @@
       }
       if (act === "signout") { await sb.auth.signOut(); location.href = "index.html"; }
       if (act === "delete") {
-        if (!confirm("Delete your PaperSoul account?\n\nYour profile, ratings, reviews and saved list will be removed for good. This can't be undone.")) return;
+        if (!confirm("Delete your PaperSoul account?\n\nYour profile, ratings, reviews, shelves, Top 5 and votes will be removed for good. This can't be undone.")) return;
         ast.textContent = "Deleting…";
         const { error } = await sb.rpc("delete_my_account");
         if (error) { ast.textContent = `That didn't work. Please write to ${C.email || "us"} and we'll delete it by hand.`; return; }
@@ -297,11 +433,171 @@
     };
   };
 
+  /* ---------- community: the monthly vote ---------- */
+  const renderVote = async () => {
+    const sec = $("#vote");
+    if (!sec) return;
+    const mk = monthKey();
+    const [st, my] = await Promise.all([
+      sb.from("month_vote_stats").select("book_slug, votes").eq("month", mk),
+      user ? sb.from("month_votes").select("book_slug").eq("user_id", user.id).eq("month", mk).maybeSingle() : Promise.resolve({ data: null })
+    ]);
+    if (st.error) { sec.hidden = true; return; }
+    const votes = Object.fromEntries(st.data.map(r => [r.book_slug, r.votes]));
+    let mine = my.data?.book_slug || "", busy = false;
+    // most votes first; the order then stays put while people vote
+    const order = [...reads].sort((x, y) => (votes[y.slug] || 0) - (votes[x.slug] || 0));
+    const draw = () => {
+      const all = Object.values(votes).reduce((s, n) => s + n, 0), top = Math.max(1, ...Object.values(votes));
+      sec.innerHTML = `<div class="more-h"><h2>Book of the month.</h2><span class="small">${all} ${all === 1 ? "vote" : "votes"} so far</span></div>
+        <p class="lede vote-lede">Vote for the read we'll all talk about in ${esc(P.lineupMonth)}. ${user ? "You can change your vote." : ""}</p>
+        <ol class="vote-list">${order.map(b => {
+          const n = votes[b.slug] || 0, me = mine === b.slug;
+          return `<li${me ? ' class="mine"' : ""}>
+            <span class="vote-t">${titleLink(b.slug)} <span class="small"${lang(authorName(b))}>${esc(authorName(b))}</span></span>
+            <span class="vote-bar" aria-hidden="true"><i style="width:${n / top * 100}%"></i></span>
+            <span class="vote-n">${n}</span>
+            ${user ? `<button class="btn ghost sm" type="button" data-vote="${esc(b.slug)}" aria-pressed="${me}">${me ? "Your vote" : "Vote"}</button>` : ""}
+          </li>`;
+        }).join("")}</ol>
+        ${user ? "" : `<div class="actions"><a class="btn" href="signin.html" data-signin>Sign in to vote</a></div>`}`;
+      sec.hidden = false;
+    };
+    sec.onclick = async e => {
+      const v = e.target.closest("[data-vote]");
+      if (!v || !user || busy) return;
+      busy = true;
+      const slug = v.dataset.vote, was = mine;
+      if (was) votes[was] = Math.max(0, (votes[was] || 1) - 1);
+      mine = was === slug ? "" : slug; // tapping your vote again takes it back
+      if (mine) votes[mine] = (votes[mine] || 0) + 1;
+      draw();
+      const { error } = mine
+        ? await sb.from("month_votes").upsert({ user_id: user.id, month: mk, book_slug: mine }, { onConflict: "user_id,month" })
+        : await sb.from("month_votes").delete().eq("user_id", user.id).eq("month", mk);
+      if (error) { if (mine) votes[mine]--; if (was) votes[was] = (votes[was] || 0) + 1; mine = was; draw(); }
+      else if (mine) track(`month-vote/${mine}`);
+      busy = false;
+    };
+    draw();
+  };
+
+  /* ---------- community: This or That ---------- */
+  const renderTot = async () => {
+    const sec = $("#tot");
+    if (!sec) return;
+    const pairs = weekPairs(weekKey()), keys = pairs.map(p => p.key);
+    const [st, my] = await Promise.all([
+      sb.from("tot_stats").select("pair_key, pick, votes").in("pair_key", keys),
+      user ? sb.from("tot_votes").select("pair_key, pick").eq("user_id", user.id).in("pair_key", keys) : Promise.resolve({ data: [] })
+    ]);
+    if (st.error || !pairs.length) { sec.hidden = true; return; }
+    const tally = {}, picks = Object.fromEntries((my.data || []).map(r => [r.pair_key, r.pick]));
+    st.data.forEach(r => { (tally[r.pair_key] ||= {})[r.pick] = r.votes; });
+    const count = (p, b) => (tally[p.key] || {})[b.slug] || 0;
+    let at = pairs.findIndex(p => !picks[p.key]);
+    if (at < 0) at = pairs.length;
+    const side = (p, b) => {
+      const pick = picks[p.key], all = count(p, p.a) + count(p, p.b);
+      const inner = `${cover(b)}<span class="tot-t"${lang(b.title)}>${esc(b.title)}</span>`;
+      if (pick) return `<div class="tot-side${pick === b.slug ? " picked" : ""}">${inner}<span class="tot-pct">${pct(count(p, b), all)}%</span></div>`;
+      if (user) return `<button class="tot-side" type="button" data-tot="${esc(b.slug)}" aria-label="Pick ${esc(b.title)}">${inner}</button>`;
+      return `<a class="tot-side" href="signin.html" data-signin aria-label="Sign in to pick ${esc(b.title)}">${inner}</a>`;
+    };
+    const draw = () => {
+      const head = `<div class="more-h"><h2>This or that.</h2><span class="small">${at < pairs.length ? `Pair ${at + 1} of ${pairs.length} · ` : ""}New pairs every Monday</span></div>`;
+      if (at >= pairs.length) {
+        sec.innerHTML = `${head}<p class="lede vote-lede">That's all five for this week. Here's how everyone picked.</p>
+          <ul class="tot-sum">${pairs.map(p => {
+            const all = count(p, p.a) + count(p, p.b), mineA = picks[p.key] === p.a.slug;
+            return `<li><span${mineA ? ' class="me"' : ""}>${titleLink(p.a.slug)} <b>${pct(count(p, p.a), all)}%</b></span><span class="tot-or">or</span><span${!mineA ? ' class="me"' : ""}><b>${pct(count(p, p.b), all)}%</b> ${titleLink(p.b.slug)}</span></li>`;
+          }).join("")}</ul>`;
+        sec.hidden = false;
+        return;
+      }
+      const p = pairs[at], done = !!picks[p.key];
+      sec.innerHTML = `${head}
+        <div class="tot">${side(p, p.a)}<span class="tot-or">or</span>${side(p, p.b)}</div>
+        <div class="tot-foot">${done
+          ? `<button class="btn" type="button" data-tot-next>${at < pairs.length - 1 ? "Next pair" : "See all results"}</button>`
+          : user ? `<p class="small">Pick the one you'd rather read.</p>` : `<p class="small">Sign in to pick, and see what everyone chose.</p>`}</div>`;
+      sec.hidden = false;
+    };
+    sec.onclick = async e => {
+      if (e.target.closest("[data-tot-next]")) { at++; draw(); return; }
+      const t = e.target.closest("[data-tot]");
+      if (!t || !user) return;
+      const p = pairs[at];
+      if (picks[p.key]) return;
+      picks[p.key] = t.dataset.tot;
+      (tally[p.key] ||= {})[t.dataset.tot] = (tally[p.key][t.dataset.tot] || 0) + 1;
+      draw();
+      const { error } = await sb.from("tot_votes").insert({ user_id: user.id, pair_key: p.key, pick: t.dataset.tot });
+      if (error && error.code !== "23505") { delete picks[p.key]; tally[p.key][t.dataset.tot]--; draw(); return; } // 23505: already picked in another tab
+      track("this-or-that");
+    };
+    draw();
+  };
+
+  /* ---------- community: the books in most readers' Top 5 ---------- */
+  const renderFavs = async () => {
+    const sec = $("#favs");
+    if (!sec) return;
+    const { data, error } = await sb.from("top_five_stats").select("book_slug, picks").order("picks", { ascending: false }).limit(12);
+    if (error) { sec.hidden = true; return; }
+    const list = data.filter(r => bookOf(r.book_slug)).slice(0, 5);
+    sec.innerHTML = `<div class="more-h"><h2>Readers' favourites.</h2><a class="link" href="account.html#top5">${user ? "Make your Top 5" : "Sign in to make your Top 5"}</a></div>
+      ${list.length ? `<div class="grid">${list.map((r, i) => { const b = bookOf(r.book_slug); return `<article data-reveal style="--i:${i % 4}">${coverLink(b)}<div class="cap"><div><a href="book.html#${esc(b.slug)}"${lang(b.title)}>${esc(b.title)}</a><span>In ${r.picks} ${r.picks === 1 ? "reader's" : "readers'"} Top 5</span></div></div></article>`; }).join("")}</div>`
+        : `<p class="rv-empty">No Top 5 lists yet. Yours could be the first.</p>`}`;
+    sec.hidden = false;
+    reveal(sec);
+  };
+
+  /* ---------- a reader's public profile ---------- */
+  const readerPage = async () => {
+    const root = $("#reader");
+    const id = decodeURIComponent(location.hash.slice(1));
+    const missing = () => { root.innerHTML = `<h1>Reader not found.</h1><div class="actions"><a class="btn" href="books.html">See the books</a></div>`; document.title = "Not found | PaperSoul"; };
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return missing();
+    const [pf, tf, rt] = await Promise.all([
+      sb.from("profiles").select("display_name, bio, created_at").eq("id", id).maybeSingle(),
+      sb.from("top_five").select("place, book_slug").eq("user_id", id).order("place"),
+      sb.from("ratings").select("book_slug, stars, review, updated_at").eq("user_id", id).order("updated_at", { ascending: false }).limit(100)
+    ]);
+    if (decodeURIComponent(location.hash.slice(1)) !== id) return; // moved on meanwhile
+    if (!pf.data) return missing();
+    const who = pf.data.display_name || "Reader", me = user?.id === id;
+    const top = (tf.data || []).filter(r => bookOf(r.book_slug)), rated = (rt.data || []).filter(r => bookOf(r.book_slug));
+    document.title = `${who} | PaperSoul`;
+    root.innerHTML = `
+      <p class="crumbs">Reader${me ? " · this is how others see you" : ""}</p>
+      <h1${lang(who)}>${esc(who)}</h1>
+      ${pf.data.bio ? `<p class="lede"${lang(pf.data.bio)}>${esc(pf.data.bio)}</p>` : ""}
+      <p class="small reader-since">Reading with PaperSoul since ${new Date(pf.data.created_at).toLocaleDateString("en-IN", { month: "long", year: "numeric" })}</p>
+      ${me ? `<div class="actions"><a class="btn ghost" href="account.html">Edit your profile</a></div>` : ""}
+      <section class="sec">
+        <div class="more-h"><h2>Top 5.</h2>${me ? `<a class="link" href="account.html#top5">Change it</a>` : ""}</div>
+        ${top.length ? `<div class="grid">${top.map((r, i) => { const b = bookOf(r.book_slug); return `<article data-reveal style="--i:${i % 4}">${coverLink(b)}<div class="cap"><div><a href="book.html#${esc(b.slug)}"${lang(b.title)}>${esc(b.title)}</a><span>No. ${r.place} · <span${lang(authorName(b))}>${esc(authorName(b))}</span></span></div></div></article>`; }).join("")}</div>`
+          : `<p class="rv-empty">${me ? "You haven't picked your Top 5 yet." : "No Top 5 yet."}</p>`}
+      </section>
+      <section class="sec">
+        <div class="more-h"><h2>Ratings.</h2><span class="small">${rated.length} ${rated.length === 1 ? "book" : "books"}</span></div>
+        ${rated.length ? rated.map(r => `<article class="review">
+            <header><b>${titleLink(r.book_slug)}</b>${starRow(r.stars)}<time class="small" datetime="${esc(r.updated_at)}">${when(r.updated_at)}</time></header>
+            ${r.review ? `<p${lang(r.review)}>${esc(r.review)}</p>` : ""}
+          </article>`).join("") : `<p class="rv-empty">No ratings yet.</p>`}
+      </section>`;
+    reveal(root);
+    scrollTo({ top: 0, behavior: "instant" });
+  };
+
   /* ---------- start ---------- */
   const route = () => {
     if (page === "signin") signinPage();
     else if (page === "account") accountPage();
     else if (page === "book") renderBook();
+    else if (page === "reader") readerPage();
+    else if (page === "community") { renderVote(); renderTot(); renderFavs(); }
   };
   const { data: { session } } = await sb.auth.getSession();
   await setUser(session?.user || null);
@@ -312,4 +608,5 @@
     if ((u?.id || null) !== (user?.id || null)) setTimeout(() => setUser(u).then(route));
   });
   if (page === "book") addEventListener("hashchange", () => setTimeout(renderBook));
+  if (page === "reader") addEventListener("hashchange", readerPage);
 })();
