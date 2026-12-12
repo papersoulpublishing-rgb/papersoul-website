@@ -479,95 +479,198 @@
 
   reveal();
 
-  /* ---------- reading quiz: nine quick questions, your top three, with how well each one matches ---------- */
-  // w: how much a question counts towards the match. "any" answers don't count either way.
+  /* ---------- reading quiz: eight questions, three books from the quiz library (assets/js/quiz-books.js) ----------
+     The library holds the books and their labels; this holds the questions and the matching, so books can be added freely.
+     Matching is deterministic: the same answers and library always give the same three books. */
   const QUIZ = [
-    { k: "lang", w: 3, q: "Which language do you want to read in?", a: [["Hindi", "Hindi"], ["English", "English"], ["Either is fine", "any"]] },
-    { k: "form", w: 3, q: "What kind of book?", a: [["Poems", "Poetry"], ["A novel or story", "Fiction"], ["A play", "Drama"], ["Surprise me", "any"]] },
-    { k: "mood", w: 3, q: "What mood are you in?", a: [["Thoughtful", "thoughtful"], ["Tender", "tender"], ["Ready to laugh", "funny"], ["Something epic", "epic"]] },
-    { k: "themes", w: 3, q: "What pulls you into a book?", a: [["Love and longing", "love"], ["How society works", "society"], ["Family", "family"], ["Faith and big questions", "philosophy"], ["Finding who you are", "identity"], ["A bit of everything", "any"]] },
-    { k: "setting", w: 2, q: "Where should it take you?", a: [["A village or small town", "village"], ["A busy city", "city"], ["Back in history, or myth", "history"], ["Deep inside someone's mind", "inner"], ["Anywhere", "any"]] },
-    { k: "feel", w: 2, q: "How should it leave you?", a: [["Hopeful", "hopeful"], ["Bittersweet", "bittersweet"], ["Shaken, in a good way", "shaken"], ["Smiling", "smiling"]] },
-    { k: "style", w: 2, q: "How do you like the writing?", a: [["Simple and clear", "plain"], ["Rich and poetic", "lyrical"], ["Sharp and witty", "witty"], ["No preference", "any"]] },
-    { k: "len", w: 1.5, q: "How much time do you have?", a: [["An evening or two", "short"], ["Weeks. I want to sink in.", "long"], ["Doesn't matter", "any"]] },
-    { k: "era", w: 1.5, q: "Old or new?", a: [["A classic, before 1960", "old"], ["Something modern", "new"], ["Doesn't matter", "any"]] }
+    { k: "pu", w: 15, none: "H", q: "What are you looking for in your next book?", a: [
+      ["A", "I want to understand myself better."], ["B", "I want to understand people, relationships and human behaviour."], ["C", "I want to improve myself and develop better habits."], ["D", "I want to explore life, philosophy and deeper questions."],
+      ["E", "I want an emotionally moving experience."], ["F", "I want an engaging story that helps me escape reality."], ["G", "I want to learn something practical and useful."], ["H", "I'm simply exploring and open to discovering something new."]] },
+    { k: "su", w: 20, none: "J", q: "Which subject would you most enjoy exploring?", a: [
+      ["A", "Psychology and human behaviour."], ["B", "Love, relationships and human emotions."], ["C", "Philosophy, existence and the meaning of life."], ["D", "Personal growth, habits and self-improvement."], ["E", "Society, culture and human experiences."],
+      ["F", "Mystery, crime and psychological suspense."], ["G", "History, biographies and real-life experiences."], ["H", "Fiction, imagination and storytelling."], ["I", "Business, leadership and success."], ["J", "I don't have a particular preference."]] },
+    { k: "f", w: 15, none: "F", q: "What kind of book would you prefer?", a: [
+      ["A", "Fiction: a story with characters, emotions and experiences."], ["B", "Non-fiction: knowledge, insights and real-world understanding."], ["C", "Memoir or biography: learning through someone's life experiences."],
+      ["D", "Philosophical fiction: a story that makes me question life."], ["E", "Psychological fiction: exploring the minds and motivations of characters."], ["F", "No preference: I'm open to all formats."]] },
+    { k: "st", w: 10, q: "What kind of writing style do you enjoy?", a: [
+      ["A", "Simple, conversational and easy to understand."], ["B", "Beautifully written, descriptive and poetic."], ["C", "Deep, thought-provoking and philosophical."], ["D", "Realistic, relatable and grounded in everyday life."], ["E", "Informative, structured and practical."], ["F", "A combination of simple language and meaningful writing."]] },
+    { k: "pa", w: 10, none: "F", q: "What reading experience do you prefer?", a: [
+      ["A", "Slow-paced books that let me absorb every detail."], ["B", "Steady-paced books with a meaningful flow."], ["C", "Fast-paced books that keep me turning pages."], ["D", "Character-driven stories with strong emotional development."], ["E", "Books filled with insights, examples and real-life experiences."], ["F", "No preference."]] },
+    { k: "o", w: 10, q: "What would you like to feel after finishing the book?", a: [
+      ["A", "Inspired and motivated to improve my life."], ["B", "That I understand myself and my emotions better."], ["C", "Greater empathy, and a better understanding of other people."], ["D", "That I'm questioning my beliefs and seeing life differently."],
+      ["E", "Emotionally connected and moved."], ["F", "Entertained, surprised and satisfied."], ["G", "That I've gained practical knowledge I can use every day."], ["H", "Peaceful, reflective and thoughtful."]] },
+    { k: "l", w: 10, none: "E", q: "How challenging should your next read be?", a: [
+      ["A", "Very easy: simple language and straightforward ideas."], ["B", "Easy to moderate: accessible, with meaningful insights."], ["C", "Moderate: I enjoy layered ideas and some complexity."], ["D", "Challenging: I enjoy intellectually demanding books."], ["E", "Doesn't matter: the content matters more than difficulty."]] },
+    { k: "len", w: 10, none: "E", q: "How long would you like your next book to be?", a: [
+      ["A", "Short: under 200 pages."], ["B", "Medium: 200 to 300 pages."], ["C", "Long: 300 to 450 pages."], ["D", "Very long: more than 450 pages."], ["E", "No preference."]] }
   ];
+  // close answers earn part of the credit
+  const NEAR = {
+    pu: { A: { D: .4, B: .3 }, B: { E: .4, A: .3 }, C: { G: .5, A: .3 }, D: { A: .4 }, E: { B: .4, F: .3 }, F: { E: .3 }, G: { C: .5 } },
+    su: { A: { B: .4, D: .3 }, B: { A: .4 }, C: { D: .3 }, D: { C: .3, A: .3, I: .3 }, E: { G: .4 }, F: { H: .4, A: .2 }, G: { E: .4 }, H: { F: .4 }, I: { D: .3 } },
+    st: { A: { D: .4 }, B: { C: .3 }, C: { B: .3 }, D: { A: .4 }, E: { A: .3 } },
+    pa: { A: { B: .5 }, B: { A: .5, D: .4, C: .3 }, C: { B: .4 }, D: { B: .4 }, E: {} },
+    o: { A: { G: .4 }, B: { H: .4, D: .3 }, C: { E: .4 }, D: { H: .3, B: .3 }, E: { C: .4 }, F: {}, G: { A: .4 }, H: { B: .4, D: .3 } }
+  };
+  const KIND = { A: { A: 1, D: .75, E: .75 }, B: { B: 1, C: .5 }, C: { C: 1, B: .25 }, D: { D: 1, E: .5, A: .4 }, E: { E: 1, D: .5, A: .4 } };
+  const bucket = p => !p ? 0 : p < 200 ? 1 : p <= 300 ? 2 : p <= 450 ? 3 : 4;
+  const fromList = (k, v, have = "") => {
+    if (!have) return .5; // no label: neither for nor against
+    const i = have.indexOf(v);
+    if (i >= 0) return i === 0 ? 1 : .85;
+    return Math.max(0, ...[...have].map(h => (NEAR[k]?.[v] || {})[h] || 0));
+  };
+  const credit = (k, v, b) => {
+    if (k === "f") return b.f ? (KIND[v][b.f] || 0) : .3;
+    if (k === "l") { const d = Math.abs("ABCD".indexOf(v) + 1 - b.l); return d === 0 ? 1 : d === 1 ? .5 : 0; }
+    if (k === "len") { const n = bucket(b.p); if (!n) return .5; const d = Math.abs("ABCD".indexOf(v) + 1 - n); return d === 0 ? 1 : d === 1 ? .5 : 0; }
+    if (k === "st" && v === "F") { const s = b.st || ""; return s.includes("A") && /[BCD]/.test(s) ? 1 : s.includes("A") ? .7 : /[CD]/.test(s) ? .6 : .2; }
+    return fromList(k, v, b[k]);
+  };
+  // the reasons shown under a pick, strongest question first
+  const WHY = {
+    pu: { A: "helps you understand yourself", B: "about people and how they relate", C: "built around growth and better habits", D: "explores life's deeper questions", E: "emotionally moving", F: "a story to get lost in", G: "practical and useful" },
+    su: { A: "psychology and human behaviour", B: "love and human emotions", C: "philosophy and meaning", D: "personal growth", E: "society and culture", F: "mystery and suspense", G: "real lives and history", H: "imaginative storytelling", I: "business and leadership" },
+    f: { A: "fiction", B: "non-fiction", C: "memoir or biography", D: "philosophical fiction", E: "psychological fiction" },
+    st: { A: "simple, easy writing", B: "beautiful, poetic writing", C: "deep, philosophical writing", D: "realistic, everyday writing", E: "clear and practical", F: "simple but meaningful writing" },
+    pa: { A: "slow and immersive", B: "a steady, meaningful flow", C: "fast-paced", D: "character-driven", E: "full of insights and examples" },
+    o: { A: "leaves you inspired", B: "helps you know yourself", C: "builds empathy", D: "makes you question", E: "deeply moving", F: "entertaining", G: "gives practical knowledge", H: "peaceful and reflective" },
+    l: { A: "a very easy read", B: "easy, with real insight", C: "layered, but not heavy", D: "intellectually demanding" }
+  };
+  const HEAD = { A: "For a reader who wants to know themselves.", B: "For a reader who wants to understand people.", C: "For a reader who wants to grow.", D: "For a reader with big questions.", E: "For a reader who wants to feel something.", F: "For a reader who wants to escape.", G: "For a reader who wants to learn.", H: "For a curious reader." };
   const quiz = document.createElement("dialog");
   quiz.className = "quiz";
   quiz.setAttribute("aria-label", "Reading quiz");
   document.body.append(quiz);
-  let qStep = 0, qAns = {}, qPicks = [];
+  let qStep = 0, qAns = {}, qRes = null;
   const X = `<button class="qz-x" type="button" aria-label="Close">×</button>`;
-  const yearNum = b => +((year(b).match(/\d{4}/) || [])[0] || 0);
-  const label = (k, v) => (QUIZ.find(q => q.k === k).a.find(x => x[1] === v) || [""])[0];
-  const fits = (k, v, b) => k === "lang" ? b.lang === v : k === "form" ? b.genre === v : k === "len" ? b.length === v
-    : k === "era" ? !!yearNum(b) && (v === "old" ? yearNum(b) < 1960 : yearNum(b) >= 1960)
-    : k === "mood" || k === "themes" ? (b[k] || []).includes(v) : b[k] === v;
-  // match = the share of what you asked for that the book has, weighted by question
-  const qMatch = b => {
-    let got = 0, max = 0;
-    const why = [];
-    QUIZ.forEach(({ k, w }) => { const v = qAns[k]; if (!v || v === "any") return; max += w; if (fits(k, v, b)) { got += w; why.push(label(k, v)); } });
-    return { pct: max ? Math.round(got / max * 100) : null, got, why: why.filter(t => !["Hindi", "English"].includes(t)).slice(0, 3) };
+  const loadLibrary = () => window.PS_QUIZ_BOOKS ? Promise.resolve() : new Promise((ok, no) => {
+    const s = document.createElement("script");
+    s.src = "assets/js/quiz-books.js"; s.onload = ok; s.onerror = no;
+    document.head.append(s);
+  });
+  // a library entry, with PaperSoul's own details for books on our list
+  const qBook = r => {
+    const b = D.books.find(x => x.slug === r.id), a = b && authorOf(b);
+    return b ? { ...r, t: b.title, a: a?.name || "", y: year(b), site: b } : r;
   };
-  const pickBooks = () => {
-    const h = window.PS?.habits; // signed in: skip what you've read, lean towards what you rated highly
-    let pool = D.books.filter(b => qAns.lang === "any" || b.lang === qAns.lang);
-    if (h?.seen?.size && pool.filter(b => !h.seen.has(b.slug)).length >= 3) pool = pool.filter(b => !h.seen.has(b.slug));
-    const liked = (h?.liked || []).map(s => D.books.find(b => b.slug === s)).filter(Boolean);
-    const lean = b => liked.reduce((n, l) => n + (l.genre === b.genre) + (b.mood || []).filter(m => (l.mood || []).includes(m)).length * .5 + (b.themes || []).filter(t => (l.themes || []).includes(t)).length * .5, 0);
-    return pool.map(b => ({ b, m: qMatch(b), lean: lean(b), r: Math.random() }))
-      .sort((x, y) => (y.m.got - x.m.got) || (y.lean - x.lean) || (y.r - x.r)).slice(0, 3);
+  const rank = () => {
+    const asked = QUIZ.filter(q => qAns[q.k] && qAns[q.k] !== q.none), max = asked.reduce((n, q) => n + q.w, 0);
+    const seen = window.PS?.habits?.seen || new Set(); // signed in: leave out books already finished or rated
+    let lib = window.PS_QUIZ_BOOKS.map((r, i) => ({ r, i }));
+    const fresh = lib.filter(({ r }) => !seen.has(r.id) && !seen.has(r.ol));
+    if (fresh.length >= 3) lib = fresh;
+    const scored = lib.map(({ r, i }) => {
+      const parts = asked.map(q => ({ q, c: credit(q.k, qAns[q.k], r) }));
+      const got = parts.reduce((n, p) => n + p.q.w * p.c, 0);
+      const why = parts.filter(p => p.c >= .85).sort((x, y) => y.q.w - x.q.w).map(p => WHY[p.q.k]?.[qAns[p.q.k]]).filter(Boolean);
+      if (qAns.len && qAns.len !== "E" && r.p && credit("len", qAns.len, r) === 1) why.push(`about ${r.p} pages`);
+      return { b: qBook(r), i, pct: max ? Math.round(got / max * 100) : null, got, su: credit("su", qAns.su || "J", r), why };
+    });
+    scored.sort((x, y) => (y.got - x.got) || (y.su - x.su) || (x.i - y.i)); // ties: subject first, then library order
+    return { top: scored.slice(0, 3), max };
   };
+  const qCover = b => b.site ? cover(b.site) : b.c
+    ? `<div class="cover has-img"><img src="https://covers.openlibrary.org/b/id/${b.c}-M.jpg" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"></div>`
+    : `<div class="cover tone-${[...b.id].reduce((h, c) => h + c.charCodeAt(0), 0) % 6}"><span class="cv-t">${esc(b.t)}</span></div>`;
+  const qMeta = b => [b.a ? `<span${lang(b.a)}>${esc(b.a)}</span>` : "", b.y ? esc(b.y) : "", b.p ? `about ${b.p} pages` : "", b.site?.ours ? "By PaperSoul" : ""].filter(Boolean).join(" · ");
+  const fbRow = id => { let v = ""; try { v = (JSON.parse(localStorage.getItem("ps-quiz-fb")) || {})[id] || ""; } catch {}
+    return `<div class="qz-fb" data-fb="${esc(id)}"><span class="small">This pick:</span>${[["loved", "Loved it"], ["okay", "It was okay"], ["no", "Not for me"]].map(([k, t]) => `<button type="button" data-fbv="${k}" aria-pressed="${v === k}">${t}</button>`).join("")}</div>`; };
   const drawQ = () => {
-    const s = QUIZ[qStep];
+    const s = QUIZ[qStep], v = qAns[s.k], last = qStep === QUIZ.length - 1;
     quiz.innerHTML = `<div class="qz">${X}
-      <p class="small">Question ${qStep + 1} of ${QUIZ.length}${qStep ? ` · <button class="link-btn qz-back" type="button" data-qz="back">Back</button>` : ""}</p>
+      <p class="small">Question ${qStep + 1} of ${QUIZ.length}</p>
       <div class="qz-bar"><i style="width:${qStep / QUIZ.length * 100}%"></i></div>
       <h2>${s.q}</h2>
-      <div class="qz-opts">${s.a.map(([t, v]) => `<button class="qz-opt${qAns[s.k] === v ? " on" : ""}" type="button" data-v="${v}">${t}</button>`).join("")}</div>
+      <div class="qz-opts${s.a.length > 6 ? " many" : ""}" role="radiogroup" aria-label="${esc(s.q)}">${s.a.map(([k, t]) => `<button class="qz-opt" type="button" role="radio" aria-checked="${v === k}" data-v="${k}">${t}</button>`).join("")}</div>
+      <div class="qz-nav">
+        ${qStep ? `<button class="btn ghost" type="button" data-qz="back">Back</button>` : "<span></span>"}
+        <button class="btn" type="button" data-qz="next">${v ? (last ? "See my books" : "Next") : (last ? "Skip and see my books" : "Skip")}</button>
+      </div>
     </div>`;
     requestAnimationFrame(() => { const i = $(".qz-bar i", quiz); if (i) i.style.width = `${(qStep + 1) / QUIZ.length * 100}%`; });
-    $(".qz-opt", quiz).focus();
+    ($(".qz-opt[aria-checked=true]", quiz) || $(".qz-opt", quiz)).focus();
   };
   const drawR = () => {
-    const P = window.PS || {}, mine = !!P.habits;
+    const { top, max } = qRes, P = window.PS || {}, [best, ...rest] = top, weak = max && best.pct < 50;
+    const link = b => `book.html#${esc(b.id)}`;
     quiz.innerHTML = `<div class="qz qz-res">${X}
-      <p class="small">Your top three</p>
-      <h2>Books for you.</h2>
-      <ol class="qz-top">${qPicks.map(({ b, m }, n) => { const a = authorOf(b); return `<li>
-        <a class="cv-link qz-cv" data-open href="book.html#${esc(b.slug)}" aria-label="${esc(b.title)}">${cover(b)}</a>
+      <p class="small">Your reading match</p>
+      <h2>${HEAD[qAns.pu] || "Three books for you."}</h2>
+      ${weak ? `<p class="qz-honest">Nothing in our library fits everything you chose. These come closest. You could go back and loosen an answer.</p>` : ""}
+      <article class="qz-best">
+        <a class="cv-link qz-cv" href="${link(best.b)}" data-qz-open="${esc(best.b.id)}" aria-label="${esc(best.b.t)}">${qCover(best.b)}</a>
         <div class="qz-b">
-          ${m.pct != null ? `<span class="qz-pct${n ? "" : " top"}">${m.pct}% match</span>` : ""}
-          <a class="qz-t" href="book.html#${esc(b.slug)}"${lang(b.title)}>${esc(b.title)}</a>
-          <span class="small"${lang(a?.name)}>${esc(a?.name || "")}${year(b) ? ` · ${esc(year(b))}` : ""}${b.ours ? " · By PaperSoul" : ""}</span>
-          ${m.why.length ? `<span class="small qz-why">${m.why.map(esc).join(" · ")}</span>` : ""}
+          ${best.pct != null ? `<span class="qz-pct top">${best.pct}% match</span>` : ""}
+          <h3><a class="qz-t" href="${link(best.b)}" data-qz-open="${esc(best.b.id)}"${lang(best.b.t)}>${esc(best.b.t)}</a></h3>
+          <p class="small">${qMeta(best.b)}</p>
+          ${best.why.length ? `<p class="qz-why"><b>Why it fits:</b> ${esc(best.why.slice(0, 4).join(", "))}.</p>` : ""}
+          <p class="qz-desc" id="qz-desc">${best.b.site ? esc(best.b.site.blurb || "") : ""}</p>
+          <span class="r2 card" data-r2="b:${esc(best.b.id)}" hidden></span>
+          ${fbRow(best.b.id)}
         </div>
-        ${heart(b)}
-      </li>`; }).join("")}</ol>
-      <p class="qz-nudge">${mine ? "Picked with your shelves and ratings in mind." : `<a href="signin.html" data-signin>Sign in</a>, and your picks learn from what you read and rate.`}</p>
-      <div class="actions"><button class="btn ghost" type="button" data-qz="again">Start over</button></div>
-      ${shareBar(`${SITE}books.html#quiz`, `I took the PaperSoul reading quiz and got "${qPicks[0].b.title}". Find yours:`, "Share your result")}
+      </article>
+      <p class="small qz-also">Also worth reading</p>
+      <ol class="qz-top">${rest.map(x => `<li>
+        <a class="cv-link qz-cv" href="${link(x.b)}" data-qz-open="${esc(x.b.id)}" aria-label="${esc(x.b.t)}">${qCover(x.b)}</a>
+        <div class="qz-b">
+          ${x.pct != null ? `<span class="qz-pct">${x.pct}% match</span>` : ""}
+          <a class="qz-t" href="${link(x.b)}" data-qz-open="${esc(x.b.id)}"${lang(x.b.t)}>${esc(x.b.t)}</a>
+          <span class="small">${qMeta(x.b)}</span>
+          ${x.why.length ? `<span class="small qz-why2">${esc(x.why.slice(0, 3).join(" · "))}</span>` : ""}
+          ${fbRow(x.b.id)}
+        </div>
+      </li>`).join("")}</ol>
+      <p class="qz-nudge">${P.habits ? "Books you've already finished or rated are left out." : `<a href="signin.html" data-signin>Sign in</a>, and the quiz leaves out books you've already read.`}</p>
+      <div class="actions"><button class="btn ghost" type="button" data-qz="again">Retake the quiz</button></div>
+      ${shareBar(`${SITE}books.html#quiz`, `The PaperSoul reading quiz matched me with "${best.b.t}". Find yours:`, "Share your result")}
     </div>`;
+    quiz.scrollTop = 0;
+    // a real description for the best pick, from Open Library
+    if (!best.b.site && /^ol-/.test(best.b.id)) olGet(`/works/${best.b.id.slice(3)}.json`).then(w => { const d = $("#qz-desc", quiz), t = olText(w.description)[0]; if (d && t) d.textContent = t.length > 420 ? t.slice(0, 420).replace(/\s+\S*$/, "") + "…" : t; }).catch(() => {});
+  };
+  const finish = async () => {
+    try { await loadLibrary(); } catch { quiz.innerHTML = `<div class="qz">${X}<h2>The quiz didn't load.</h2><p>Please check your connection and try again.</p><div class="actions"><button class="btn" type="button" data-qz="again">Try again</button></div></div>`; return; }
+    qRes = rank();
+    drawR();
+    track("quiz-finished");
+    track(`quiz-answers/${QUIZ.map(q => qAns[q.k] || "-").join("")}`); // which options, never who
+    track(`quiz-result/${qRes.top.map(x => x.b.id).join("+")}`);
   };
   const startQuiz = () => {
     qStep = 0; qAns = {};
     drawQ();
     if (!quiz.open) quiz.showModal();
     track("quiz-started");
+    loadLibrary().catch(() => {});
   };
   quiz.addEventListener("click", e => {
     const o = e.target.closest(".qz-opt");
     if (o) {
-      qAns[QUIZ[qStep].k] = o.dataset.v;
-      if (++qStep < QUIZ.length) return drawQ();
-      qPicks = pickBooks();
-      drawR();
-      track("quiz-finished");
+      const k = QUIZ[qStep].k;
+      qAns[k] = qAns[k] === o.dataset.v ? undefined : o.dataset.v; // tap again to clear: every question can be skipped
+      drawQ();
       return;
     }
     const c = e.target.closest("[data-qz]");
-    if (c) { if (c.dataset.qz === "back") { qStep = Math.max(0, qStep - 1); drawQ(); } else startQuiz(); return; }
+    if (c) {
+      const a = c.dataset.qz;
+      if (a === "back") { qStep = Math.max(0, qStep - 1); drawQ(); }
+      else if (a === "next") { if (qStep < QUIZ.length - 1) { qStep++; drawQ(); } else finish(); }
+      else startQuiz();
+      return;
+    }
+    const f = e.target.closest("[data-fbv]");
+    if (f) {
+      const id = f.closest("[data-fb]").dataset.fb, v = f.dataset.fbv;
+      let all = {}; try { all = JSON.parse(localStorage.getItem("ps-quiz-fb")) || {}; } catch {}
+      all[id] = v; try { localStorage.setItem("ps-quiz-fb", JSON.stringify(all)); } catch {}
+      $$("[data-fbv]", f.parentNode).forEach(x => x.setAttribute("aria-pressed", x === f));
+      track(`quiz-feedback/${id}/${v}`);
+      return;
+    }
+    const op = e.target.closest("[data-qz-open]");
+    if (op) { track(`quiz-open/${op.dataset.qzOpen}`); quiz.close(); return; }
     if (e.target.closest("[data-signin]")) return; // follow the link
     if (e.target === quiz || e.target.closest(".qz-x")) quiz.close();
   });

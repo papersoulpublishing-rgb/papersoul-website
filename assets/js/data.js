@@ -346,48 +346,4 @@
   };
   window.PS_DATA.books.forEach(b => Object.assign(b, more[b.slug] || {}));
 
-  // Moods for the reading quiz on the Books page: thoughtful, tender, funny, epic.
-  const moods = {
-    "jo-beet-jaata-hai": ["thoughtful", "tender"], "godaan": ["thoughtful"], "madhushala": ["thoughtful", "epic"],
-    "gunahon-ka-devta": ["tender"], "raag-darbari": ["funny"], "maila-aanchal": ["thoughtful"],
-    "kamayani": ["epic", "thoughtful"], "rashmirathi": ["epic"], "tamas": ["thoughtful"],
-    "ashadh-ka-ek-din": ["tender"], "yama": ["tender", "thoughtful"],
-    "the-god-of-small-things": ["tender", "thoughtful"], "midnights-children": ["epic", "funny"],
-    "a-suitable-boy": ["tender", "funny"], "the-guide": ["funny", "thoughtful"], "train-to-pakistan": ["thoughtful"],
-    "the-inheritance-of-loss": ["thoughtful"], "pride-and-prejudice": ["funny", "tender"], "jane-eyre": ["tender"],
-    "mrs-dalloway": ["thoughtful"], "gitanjali": ["thoughtful", "tender"]
-  };
-  // Quick reads for the quiz's "quick or long" question; everything else counts as a long read.
-  const quick = ["jo-beet-jaata-hai", "madhushala", "rashmirathi", "yama", "ashadh-ka-ek-din", "gitanjali", "train-to-pakistan", "the-guide", "mrs-dalloway"];
-  window.PS_DATA.books.forEach(b => { b.mood = moods[b.slug] || []; b.length = quick.includes(b.slug) ? "short" : "long"; });
-
-  // More for the quiz: where it takes you, what it's about, how it leaves you, and how it's written.
-  //   setting: village (or small town), city, history (the past or myth), inner (inside someone's mind)
-  //   themes:  love, society, family, philosophy (faith and big questions), identity
-  //   feel:    hopeful, bittersweet, shaken, smiling
-  //   style:   plain (simple and clear), lyrical (rich and poetic), witty
-  const tags = {
-    "jo-beet-jaata-hai": ["inner", "love philosophy", "bittersweet", "plain"],
-    "godaan": ["village", "society family", "shaken", "plain"],
-    "madhushala": ["inner", "philosophy", "bittersweet", "lyrical"],
-    "gunahon-ka-devta": ["city", "love", "bittersweet", "lyrical"],
-    "raag-darbari": ["village", "society", "smiling", "witty"],
-    "maila-aanchal": ["village", "society", "bittersweet", "lyrical"],
-    "kamayani": ["history", "philosophy", "hopeful", "lyrical"],
-    "rashmirathi": ["history", "identity philosophy", "shaken", "lyrical"],
-    "tamas": ["history", "society", "shaken", "plain"],
-    "ashadh-ka-ek-din": ["history", "love", "bittersweet", "lyrical"],
-    "yama": ["inner", "love philosophy", "bittersweet", "lyrical"],
-    "the-god-of-small-things": ["village", "family love society", "shaken", "lyrical"],
-    "midnights-children": ["history", "identity", "bittersweet", "witty"],
-    "a-suitable-boy": ["city", "family love", "hopeful", "plain"],
-    "the-guide": ["village", "identity philosophy", "bittersweet", "witty"],
-    "train-to-pakistan": ["history", "society", "shaken", "plain"],
-    "the-inheritance-of-loss": ["village", "identity", "bittersweet", "lyrical"],
-    "pride-and-prejudice": ["city", "love family", "hopeful", "witty"],
-    "jane-eyre": ["inner", "love identity", "hopeful", "plain"],
-    "mrs-dalloway": ["city", "identity philosophy", "bittersweet", "lyrical"],
-    "gitanjali": ["inner", "philosophy", "hopeful", "lyrical"]
-  };
-  window.PS_DATA.books.forEach(b => { const t = tags[b.slug]; if (t) Object.assign(b, { setting: t[0], themes: t[1].split(" "), feel: t[2], style: t[3] }); });
 })();
