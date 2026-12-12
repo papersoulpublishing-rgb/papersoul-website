@@ -385,6 +385,8 @@
     else await loadMine();
     drawChip();
     redrawR2();
+    // the reading quiz skips books you've finished or rated, and leans towards ones like those you loved
+    P.habits = user ? { seen: new Set([...Object.keys(shelf).filter(k => shelf[k] === "finished"), ...Object.keys(myB)]), liked: Object.keys(myB).filter(k => myB[k].stars >= 4) } : null;
   };
 
   /* ---------- book page: Want to read, Reading now, Finished ---------- */

@@ -899,3 +899,29 @@ button.tot-side:hover, a.tot-side:hover { transform: translateY(-4px); border-co
 #catalogue > .group:first-child { margin-top: clamp(28px, 3.4vw, 40px); }
 #catalogue > .group:first-child .group-h { margin-bottom: 28px; padding-bottom: 12px; }
 @media (max-width: 760px) { .books-top { grid-template-columns: 1fr; gap: 18px; } }
+
+/* the reading quiz: a small way in, and the top three */
+.quiz-pill { display: inline-flex; align-items: center; gap: 8px; padding: 9px 16px; border: 1px solid #dfe2cc; border-radius: 999px; background: var(--tint); color: var(--ink); font: 400 14px/1.2 var(--sans); cursor: pointer; transition: border-color .25s, transform .25s var(--ease); }
+.quiz-pill:hover { border-color: var(--leaf); transform: translateY(-1px); }
+.quiz-pill b { font-weight: 500; color: var(--accent); }
+.quiz-pill > span { color: var(--leaf); }
+.books-top .bar { justify-content: space-between; }
+.hero-row .quiz-pill { margin-top: 20px; }
+.quiz { overflow: auto; }
+.qz-opt.on { border-color: var(--leaf); background: var(--tint); }
+.qz-back { font-size: inherit; }
+.qz-top { display: grid; gap: 0; margin-top: 18px; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.qz-top li { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 18px; align-items: center; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.qz-cv .cover { padding: 10% 9%; }
+.qz-cv .cv-t { font-size: 9px; line-height: 1.2; }
+.qz-cv .cv-a, .qz-cv .cv-badge { display: none; }
+.qz-b { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.qz-t { font: 400 19px/1.3 var(--serif); text-decoration: none; }
+.qz-t:hover { color: var(--accent); }
+.qz-pct { align-self: flex-start; margin-bottom: 2px; padding: 3px 9px; border-radius: 999px; background: var(--tint); color: var(--accent); font: 500 12px/1.3 var(--sans); }
+.qz-pct.top { background: var(--accent); color: #fff; }
+.qz-why { color: var(--leaf); }
+.qz-nudge { margin-top: 18px; font: 400 14px/1.5 var(--sans); color: var(--mute); }
+.qz-nudge a { color: var(--accent); font-weight: 500; }
+.qz-res .actions { margin-top: 18px; }
+@media (max-width: 600px) { .qz-top li { grid-template-columns: 52px minmax(0, 1fr) auto; gap: 14px; } .qz-t { font-size: 17px; } }

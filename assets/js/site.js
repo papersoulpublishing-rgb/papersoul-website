@@ -479,82 +479,96 @@
 
   reveal();
 
-  /* ---------- reading quiz: four questions, one book ---------- */
+  /* ---------- reading quiz: nine quick questions, your top three, with how well each one matches ---------- */
+  // w: how much a question counts towards the match. "any" answers don't count either way.
   const QUIZ = [
-    { k: "lang", q: "Which language?", a: [["Hindi", "Hindi"], ["English", "English"], ["Either is fine", "any"]] },
-    { k: "form", q: "What kind of book?", a: [["Poems", "Poetry"], ["A story", "Fiction"], ["A play", "Drama"], ["Surprise me", "any"]] },
-    { k: "len", q: "A quick read or a long one?", a: [["A quick read", "short"], ["A long, deep read", "long"], ["Either", "any"]] },
-    { k: "era", q: "Old or new?", a: [["A classic", "old"], ["Something modern", "new"], ["Doesn't matter", "any"]] },
-    { k: "mood", q: "And the mood?", a: [["Thoughtful", "thoughtful"], ["Tender", "tender"], ["Funny", "funny"], ["Epic", "epic"]] }
+    { k: "lang", w: 3, q: "Which language do you want to read in?", a: [["Hindi", "Hindi"], ["English", "English"], ["Either is fine", "any"]] },
+    { k: "form", w: 3, q: "What kind of book?", a: [["Poems", "Poetry"], ["A novel or story", "Fiction"], ["A play", "Drama"], ["Surprise me", "any"]] },
+    { k: "mood", w: 3, q: "What mood are you in?", a: [["Thoughtful", "thoughtful"], ["Tender", "tender"], ["Ready to laugh", "funny"], ["Something epic", "epic"]] },
+    { k: "themes", w: 3, q: "What pulls you into a book?", a: [["Love and longing", "love"], ["How society works", "society"], ["Family", "family"], ["Faith and big questions", "philosophy"], ["Finding who you are", "identity"], ["A bit of everything", "any"]] },
+    { k: "setting", w: 2, q: "Where should it take you?", a: [["A village or small town", "village"], ["A busy city", "city"], ["Back in history, or myth", "history"], ["Deep inside someone's mind", "inner"], ["Anywhere", "any"]] },
+    { k: "feel", w: 2, q: "How should it leave you?", a: [["Hopeful", "hopeful"], ["Bittersweet", "bittersweet"], ["Shaken, in a good way", "shaken"], ["Smiling", "smiling"]] },
+    { k: "style", w: 2, q: "How do you like the writing?", a: [["Simple and clear", "plain"], ["Rich and poetic", "lyrical"], ["Sharp and witty", "witty"], ["No preference", "any"]] },
+    { k: "len", w: 1.5, q: "How much time do you have?", a: [["An evening or two", "short"], ["Weeks. I want to sink in.", "long"], ["Doesn't matter", "any"]] },
+    { k: "era", w: 1.5, q: "Old or new?", a: [["A classic, before 1960", "old"], ["Something modern", "new"], ["Doesn't matter", "any"]] }
   ];
   const quiz = document.createElement("dialog");
   quiz.className = "quiz";
   quiz.setAttribute("aria-label", "Reading quiz");
   document.body.append(quiz);
-  let qStep = 0, qAns = {}, qPicks = [], qAt = 0;
+  let qStep = 0, qAns = {}, qPicks = [];
   const X = `<button class="qz-x" type="button" aria-label="Close">×</button>`;
   const yearNum = b => +((year(b).match(/\d{4}/) || [])[0] || 0);
-  const qScore = b => {
-    let n = Math.random() * .5; // breaks ties, so a retake can surface something new
-    if (qAns.lang !== "any") n += b.lang === qAns.lang ? 6 : -20;
-    if (qAns.form !== "any") n += b.genre === qAns.form ? 4 : 0;
-    const y = yearNum(b);
-    if (qAns.era !== "any" && y) n += (qAns.era === "old" ? y < 1960 : y >= 1960) ? 2 : 0;
-    if (qAns.len !== "any" && b.length === qAns.len) n += 2;
-    if ((b.mood || []).includes(qAns.mood)) n += 3;
-    return n;
+  const label = (k, v) => (QUIZ.find(q => q.k === k).a.find(x => x[1] === v) || [""])[0];
+  const fits = (k, v, b) => k === "lang" ? b.lang === v : k === "form" ? b.genre === v : k === "len" ? b.length === v
+    : k === "era" ? !!yearNum(b) && (v === "old" ? yearNum(b) < 1960 : yearNum(b) >= 1960)
+    : k === "mood" || k === "themes" ? (b[k] || []).includes(v) : b[k] === v;
+  // match = the share of what you asked for that the book has, weighted by question
+  const qMatch = b => {
+    let got = 0, max = 0;
+    const why = [];
+    QUIZ.forEach(({ k, w }) => { const v = qAns[k]; if (!v || v === "any") return; max += w; if (fits(k, v, b)) { got += w; why.push(label(k, v)); } });
+    return { pct: max ? Math.round(got / max * 100) : null, got, why: why.filter(t => !["Hindi", "English"].includes(t)).slice(0, 3) };
+  };
+  const pickBooks = () => {
+    const h = window.PS?.habits; // signed in: skip what you've read, lean towards what you rated highly
+    let pool = D.books.filter(b => qAns.lang === "any" || b.lang === qAns.lang);
+    if (h?.seen?.size && pool.filter(b => !h.seen.has(b.slug)).length >= 3) pool = pool.filter(b => !h.seen.has(b.slug));
+    const liked = (h?.liked || []).map(s => D.books.find(b => b.slug === s)).filter(Boolean);
+    const lean = b => liked.reduce((n, l) => n + (l.genre === b.genre) + (b.mood || []).filter(m => (l.mood || []).includes(m)).length * .5 + (b.themes || []).filter(t => (l.themes || []).includes(t)).length * .5, 0);
+    return pool.map(b => ({ b, m: qMatch(b), lean: lean(b), r: Math.random() }))
+      .sort((x, y) => (y.m.got - x.m.got) || (y.lean - x.lean) || (y.r - x.r)).slice(0, 3);
   };
   const drawQ = () => {
     const s = QUIZ[qStep];
     quiz.innerHTML = `<div class="qz">${X}
-      <p class="small">Question ${qStep + 1} of ${QUIZ.length}</p>
+      <p class="small">Question ${qStep + 1} of ${QUIZ.length}${qStep ? ` · <button class="link-btn qz-back" type="button" data-qz="back">Back</button>` : ""}</p>
       <div class="qz-bar"><i style="width:${qStep / QUIZ.length * 100}%"></i></div>
       <h2>${s.q}</h2>
-      <div class="qz-opts">${s.a.map(([t, v]) => `<button class="qz-opt" type="button" data-v="${v}">${t}</button>`).join("")}</div>
+      <div class="qz-opts">${s.a.map(([t, v]) => `<button class="qz-opt${qAns[s.k] === v ? " on" : ""}" type="button" data-v="${v}">${t}</button>`).join("")}</div>
     </div>`;
     requestAnimationFrame(() => { const i = $(".qz-bar i", quiz); if (i) i.style.width = `${(qStep + 1) / QUIZ.length * 100}%`; });
     $(".qz-opt", quiz).focus();
   };
   const drawR = () => {
-    const b = qPicks[qAt], a = authorOf(b);
+    const P = window.PS || {}, mine = !!P.habits;
     quiz.innerHTML = `<div class="qz qz-res">${X}
-      <p class="small">${qAt ? "Another match" : "Your read"}</p>
-      <div class="qz-book">
-        <a class="cv-link" data-open href="book.html#${esc(b.slug)}" aria-label="${esc(b.title)}">${cover(b)}</a>
-        <div>
-          <h2${lang(b.title)}>${esc(b.title)}</h2>
-          <p class="qz-au"${lang(a?.name)}>${esc(a?.name || "")}${year(b) ? ` · ${esc(year(b))}` : ""}</p>
-          ${b.story ? `<p class="qz-story">${esc(b.story)}</p>` : ""}
-          <p class="small qz-note">${note(b)}</p>
+      <p class="small">Your top three</p>
+      <h2>Books for you.</h2>
+      <ol class="qz-top">${qPicks.map(({ b, m }, n) => { const a = authorOf(b); return `<li>
+        <a class="cv-link qz-cv" data-open href="book.html#${esc(b.slug)}" aria-label="${esc(b.title)}">${cover(b)}</a>
+        <div class="qz-b">
+          ${m.pct != null ? `<span class="qz-pct${n ? "" : " top"}">${m.pct}% match</span>` : ""}
+          <a class="qz-t" href="book.html#${esc(b.slug)}"${lang(b.title)}>${esc(b.title)}</a>
+          <span class="small"${lang(a?.name)}>${esc(a?.name || "")}${year(b) ? ` · ${esc(year(b))}` : ""}${b.ours ? " · By PaperSoul" : ""}</span>
+          ${m.why.length ? `<span class="small qz-why">${m.why.map(esc).join(" · ")}</span>` : ""}
         </div>
-      </div>
-      <div class="actions">
-        <a class="btn" data-open href="book.html#${esc(b.slug)}">Open the book</a>
-        ${qAt < qPicks.length - 1 ? `<button class="btn ghost" type="button" data-qz="next">Another match</button>` : ""}
-        <button class="btn ghost" type="button" data-qz="again">Start over</button>
-        ${heart(b, true)}
-      </div>
-      ${shareBar(`${SITE}books.html#quiz`, `I took the PaperSoul reading quiz and got "${b.title}". Find yours:`, "Share your result")}
+        ${heart(b)}
+      </li>`; }).join("")}</ol>
+      <p class="qz-nudge">${mine ? "Picked with your shelves and ratings in mind." : `<a href="signin.html" data-signin>Sign in</a>, and your picks learn from what you read and rate.`}</p>
+      <div class="actions"><button class="btn ghost" type="button" data-qz="again">Start over</button></div>
+      ${shareBar(`${SITE}books.html#quiz`, `I took the PaperSoul reading quiz and got "${qPicks[0].b.title}". Find yours:`, "Share your result")}
     </div>`;
   };
   const startQuiz = () => {
     qStep = 0; qAns = {};
     drawQ();
     if (!quiz.open) quiz.showModal();
+    track("quiz-started");
   };
   quiz.addEventListener("click", e => {
     const o = e.target.closest(".qz-opt");
     if (o) {
       qAns[QUIZ[qStep].k] = o.dataset.v;
       if (++qStep < QUIZ.length) return drawQ();
-      qPicks = D.books.map(b => [qScore(b), b]).sort((x, y) => y[0] - x[0]).slice(0, 3).map(x => x[1]);
-      qAt = 0;
+      qPicks = pickBooks();
       drawR();
       track("quiz-finished");
       return;
     }
     const c = e.target.closest("[data-qz]");
-    if (c) { if (c.dataset.qz === "next") { qAt++; drawR(); } else startQuiz(); return; }
+    if (c) { if (c.dataset.qz === "back") { qStep = Math.max(0, qStep - 1); drawQ(); } else startQuiz(); return; }
+    if (e.target.closest("[data-signin]")) return; // follow the link
     if (e.target === quiz || e.target.closest(".qz-x")) quiz.close();
   });
   document.addEventListener("click", e => {
