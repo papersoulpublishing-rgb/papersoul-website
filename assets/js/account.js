@@ -104,20 +104,36 @@
     }));
   };
   let searchedWith = "";
+  // One result per book: spellings differ a lot ("Madhuśālā", "Madhushala (Hindi Edition)"; "Bachchan, Harivansh Rai",
+  // "Harivanshrai Bachchan"), so books are matched on a rough title plus the author's surname.
+  const fold = s => (s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+    .replace(/[ha]/g, "").replace(/[^a-z0-9\u0900-\u097f]+/g, "").replace(/(.)\1+/g, "$1"); // "Premacanda" ≈ "Premchand"
+  const titleKey = t => fold((t || "").replace(/\([^)]*\)?/g, " ").replace(/^[^\p{L}\p{N}]+/u, "").split(/\s[-–=:;]\s?|[:=;]/)[0]);
+  const surnameKey = a => {
+    let x = (a || "").split(/,\s*(?=\S+\s+\S)|;|\s&\s/)[0].trim(); // first author only
+    if (/,/.test(x)) x = x.split(",")[0];                              // "Bachchan, Harivansh Rai" → "Bachchan"
+    else x = x.split(/\s+/).pop();                                     // "Harivansh Rai Bachchan" → "Bachchan"
+    return fold(x);
+  };
+  const bookKey = (title, author) => `${titleKey(title)}|${surnameKey(author)}`;
+  const siteKey = b => `${fold(b.slug.replace(/-/g, " "))}|${fold((b.author || "").split("-").pop())}`;
   const searchBooks = async q => {
-    const t = q.toLowerCase();
-    const ours = D.books.filter(b => [b.title, b.coverWord, authorName(b)].some(s => (s || "").toLowerCase().includes(t))).map(b => info(b.slug));
+    const t = q.toLowerCase(), tf = fold(q);
+    const ours = D.books.filter(b => [b.title, b.coverWord, authorName(b)].some(s => (s || "").toLowerCase().includes(t)) || (tf.length > 2 && fold(b.slug.replace(/-/g, " ")).includes(tf))).map(b => info(b.slug));
     let raw;
     if (C.googleBooksKey) { try { raw = await fromGoogle(q); searchedWith = "Google Books"; } catch {} }
     if (!raw) { raw = await fromOpenLibrary(q); searchedWith = "Open Library"; }
-    const seen = new Set(ours.map(i => `${i.title}|${i.author}`.toLowerCase()));
+    // PaperSoul's own copy wins: its key is built from the slug, so "madhushala" by "…-bachchan" matches Latin spellings
+    const seen = new Map(ours.flatMap(i => [[siteKey(i.site), i], [bookKey(i.title, i.author), i]]));
     const found = [];
     for (const x of raw) {
-      x.title = x.title.trim().slice(0, 300); x.author = x.author.slice(0, 200);
+      const tidy = v => v.replace(/\s*\((hindi|english|urdu) edition\)/gi, "").replace(/^[(\s]+|[)\s=:]+$/g, "").replace(/\s+/g, " ").trim();
+      x.title = tidy(x.title).slice(0, 300); x.author = tidy(x.author).slice(0, 200);
       if (!EXT_COVER.test(x.cover)) x.cover = "";
-      const key = `${x.title}|${x.author}`.toLowerCase();
-      if (!x.title || !EXT_ID.test(x.slug) || seen.has(key)) continue; // one result per book, not one per edition
-      seen.add(key);
+      if (!x.title || !EXT_ID.test(x.slug)) continue;
+      const key = bookKey(x.title, x.author), had = seen.get(key);
+      if (had) { if (!had.site && !had.cover && x.cover) Object.assign(had, x); continue; } // keep the copy with a cover
+      seen.set(key, x);
       found.push(x);
     }
     return [...ours, ...found.slice(0, 10)];
@@ -701,11 +717,13 @@
       ast.textContent = on ? "Your profile is private now." : "Your profile is public again.";
     });
     if (extras) {
-      let seq = 0;
-      $("#find-form").addEventListener("submit", async e => {
-        e.preventDefault();
-        const q = $("#find-q").value.trim(), st = $("#find-status"), my = ++seq;
-        if (q.length < 2) { st.textContent = "Type at least two letters."; return; }
+      // results appear while typing; a short pause after the last key avoids a search per letter
+      let seq = 0, timer = 0, undo = null;
+      const st = $("#find-status"), fq = $("#find-q");
+      const runSearch = async () => {
+        const q = fq.value.trim(), my = ++seq;
+        clearTimeout(timer);
+        if (q.length < 2) { results = []; drawFind(); st.textContent = ""; return; }
         st.textContent = "Searching…";
         try {
           const r = await searchBooks(q);
@@ -714,24 +732,45 @@
           drawFind();
           st.innerHTML = r.length ? `${r.length} found <span class="find-credit">· search by ${searchedWith}</span> · <button class="link-btn" type="button" data-clear>Clear</button>` : "Nothing found. Try the author's name, or fewer words.";
         } catch { if (my === seq) st.textContent = "Search isn't working right now. Please try again in a minute."; }
-      });
+      };
+      fq.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(runSearch, fq.value.trim().length < 2 ? 0 : 350); });
+      $("#find-form").addEventListener("submit", e => { e.preventDefault(); runSearch(); });
+
+      // choosing a shelf or Top 5 closes the search, so one search adds one book; Undo puts it back
+      const done = (i, where) => {
+        seq++; clearTimeout(timer); results = []; fq.value = ""; drawFind();
+        st.innerHTML = `✓ <b${lang(i.title)}>${esc(i.title)}</b> ${where}. <button class="link-btn" type="button" data-undo>Undo</button>`;
+      };
       $("#find-list").addEventListener("click", async e => {
         const b = e.target.closest("[data-add]");
         if (!b) return;
         e.stopPropagation();
-        const i = results.find(r => r.slug === b.dataset.slug), k = b.dataset.add, st = $("#find-status");
+        const i = results.find(r => r.slug === b.dataset.slug), k = b.dataset.add;
         if (!i) return;
+        if (k === "top" ? top.includes(i.slug) : posOf(i.slug) === k) { st.textContent = `It's already ${k === "top" ? "in your Top 5" : `on ${SHELVES.find(x => x[0] === k)[1]}`}.`; return; }
+        if (k === "top" && top.length >= 5) { st.textContent = "Your Top 5 is full. Remove one first, then add this."; return; }
         if (!(await keepExt(i))) { st.textContent = "That didn't save. Please try again."; return; }
         if (k === "top") {
-          if (top.includes(i.slug)) top = top.filter(s => s !== i.slug);
-          else if (top.length >= 5) { st.textContent = "Your Top 5 is full. Remove one first."; return; }
-          else top.push(i.slug);
-          drawTop(); drawFind(); saveTop();
+          undo = { top: [...top] };
+          top.push(i.slug);
+          drawTop(); saveTop();
+          showTab("top5");
+          done(i, `added to your Top 5 at number ${top.length}`);
           return;
         }
-        const next = posOf(i.slug) === k ? "" : k; // tapping the shelf it's on takes it off
-        if (next) shelfTab = next;
-        await moveTo(i.slug, next);
+        undo = { slug: i.slug, k: posOf(i.slug) };
+        shelfTab = k;
+        showTab("shelves");
+        if (!(await moveTo(i.slug, k))) return; // moveTo has already said it didn't save
+        done(i, `added to ${SHELVES.find(x => x[0] === k)[1]}`);
+      });
+      st.addEventListener("click", async e => {
+        if (!e.target.closest("[data-undo]") || !undo) return;
+        e.stopPropagation();
+        const u = undo; undo = null;
+        if (u.top) { top = u.top; drawTop(); saveTop(); }
+        else { if (u.k) shelfTab = u.k; await moveTo(u.slug, u.k); }
+        st.textContent = "Undone.";
       });
       $("#shelves").addEventListener("change", e => { const s = e.target.closest("[data-move]"); if (s) moveTo(s.dataset.move, s.value); });
       $("#t5").addEventListener("click", e => {
