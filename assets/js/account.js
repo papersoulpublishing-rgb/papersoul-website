@@ -1113,14 +1113,14 @@
     const order = [...five].sort((x, y) => (votes[y.slug] || 0) - (votes[x.slug] || 0));
     const draw = () => {
       const all = Object.values(votes).reduce((s, n) => s + n, 0), top = Math.max(1, ...Object.values(votes));
-      sec.innerHTML = `<div class="more-h"><h2>Book of the month.</h2><span class="small">${all} ${all === 1 ? "vote" : "votes"} so far</span></div>
+      sec.innerHTML = `<div class="more-h"><h2>Book of the month.</h2><span class="small vote-total">Total votes: <b>${all}</b></span></div>
         <p class="lede vote-lede">Vote for the read we'll all talk about in ${esc(P.lineupMonth)}. ${user ? "You can change your vote." : ""}</p>
         <ol class="vote-list">${order.map(b => {
           const n = votes[b.slug] || 0, me = mine === b.slug;
           return `<li${me ? ' class="mine"' : ""}>
             <span class="vote-t">${titleLink(b.slug)} <span class="small"${lang(authorName(b))}>${esc(authorName(b))}</span></span>
             <span class="vote-bar" aria-hidden="true"><i style="width:${n / top * 100}%"></i></span>
-            <span class="vote-n">${n}</span>
+            <span class="vote-n"><b>${all ? Math.round(n / all * 100) : 0}%</b> · ${n} ${n === 1 ? "vote" : "votes"}</span>
             ${user ? `<button class="btn ghost sm" type="button" data-vote="${esc(b.slug)}" aria-pressed="${me}">${me ? "Your vote" : "Vote"}</button>` : ""}
           </li>`;
         }).join("")}</ol>

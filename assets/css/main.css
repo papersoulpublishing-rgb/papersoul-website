@@ -647,7 +647,7 @@ figcaption em { font-family: var(--serif); font-size: 15px; }
 
 .vote-lede { max-width: 52ch; margin: -24px 0 0; }
 .vote-list { margin-top: 40px; padding: 0; list-style: none; border-bottom: 1px solid var(--line); }
-.vote-list li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(80px, 220px) 4ch 112px; grid-template-areas: "t bar n b"; align-items: center; gap: 8px 20px; padding: 12px 0; border-top: 1px solid var(--line); }
+.vote-list li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(80px, 200px) 13ch 112px; grid-template-areas: "t bar n b"; align-items: center; gap: 8px 20px; padding: 12px 0; border-top: 1px solid var(--line); }
 .vote-list li.mine { padding-inline: 14px; border-radius: 4px; background: linear-gradient(90deg, var(--tint), transparent); }
 .vote-t { grid-area: t; min-width: 0; }
 .vote-t a { font-size: 18px; text-decoration: none; }
@@ -974,3 +974,9 @@ button.tot-side:hover, a.tot-side:hover { transform: translateY(-4px); border-co
   .qz-best h3 { font-size: 21px; }
   .qz-top li { grid-template-columns: 48px minmax(0, 1fr); }
 }
+
+/* vote: share and count together */
+.vote-n b { color: var(--ink); font-weight: 600; }
+.vote-n { white-space: nowrap; }
+.vote-total { white-space: nowrap; }
+.vote-total b { color: var(--ink); font-weight: 600; }
