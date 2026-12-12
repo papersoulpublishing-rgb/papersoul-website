@@ -1247,6 +1247,7 @@
   /* ---------- Books & Authors page: Trending, the three books readers added most ---------- */
   const renderTrending = async () => {
     if (!$("#catalogue") || !P.setTrending) return;
+    renderTrendingAuthors();
     const { data, error } = await sb.from("trending_books").select("book_slug, recent, readers")
       .order("recent", { ascending: false }).order("readers", { ascending: false }).limit(15);
     if (error) return; // keep PaperSoul's picks
@@ -1255,6 +1256,16 @@
     const picks = rows.map(r => r.book_slug).filter(info).slice(0, 3);
     for (const b of P.pickOrder) { if (picks.length >= 3) break; if (!picks.includes(b.slug)) picks.push(b.slug); } // too few adds yet: picks fill in
     P.setTrending(picks.map((s, n) => { const b = bookOf(s), i = info(s); return b ? P.item(b, n, true) : card(i, `<span${lang(i.author)}>${esc(i.author)}</span>`, n, "Trending"); }).join(""));
+  };
+
+  const renderTrendingAuthors = async () => {
+    const { data, error } = await sb.from("trending_authors").select("author_id, recent, readers")
+      .order("recent", { ascending: false }).order("readers", { ascending: false }).limit(15);
+    if (error || !P.setTrendingAuthors) return; // keep the authors of PaperSoul's picks
+    await loadExtAuthors(data.map(r => r.author_id));
+    const ids = data.map(r => r.author_id).filter(authorById).slice(0, 3);
+    for (const a of P.authorPicks) { if (ids.length >= 3) break; if (!ids.includes(a.slug)) ids.push(a.slug); } // too few picks yet: fill in
+    P.setTrendingAuthors(ids.map(authorById).map(a => ({ id: a.id, name: a.name, sub: a.years })));
   };
 
   /* ---------- a reader's public profile ---------- */

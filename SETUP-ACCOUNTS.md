@@ -20,7 +20,8 @@ The code is already on the site and stays hidden until steps 1–5 are done. It 
 6. And once more with `supabase/4-progress-goal-private.sql`, for reading progress, the yearly goal and private profiles.
 7. Then `supabase/5-top3-authors.sql`, which turns favourites into Top 3 books and Top 3 authors.
 8. Then `supabase/6-ratings-any.sql`, which lets readers rate any book, and rate authors with stars.
-9. And `supabase/7-trending.sql`, which picks the three Trending books from what readers add.
+9. Then `supabase/7-trending.sql`, which picks the three Trending books from what readers add.
+10. And `supabase/8-trending-authors.sql`, which does the same for Trending authors.
 
 ## 3. Tell Supabase where the site lives
 Open **Authentication → URL Configuration**.

@@ -243,6 +243,12 @@
   const pickOrder = (() => { const h = D.books.filter(b => !b.ours && b.lang === "Hindi"), e = D.books.filter(b => !b.ours && b.lang !== "Hindi"), out = []; for (let i = 0; i < Math.max(h.length, e.length); i++) { if (h[i]) out.push(h[i]); if (e[i]) out.push(e[i]); } return out; })();
   let trendHtml = pickOrder.slice(0, 3).map((b, i) => item(b, i, true)).join("");
   const setTrending = h => { trendHtml = h; const el = $("#trend-grid"); if (el) { el.innerHTML = h; $$("[data-reveal]", el).forEach(x => x.classList.add("in")); } };
+  // Trending authors: until readers' picks are known, the authors of those first picks
+  const initials = n => (n || "").replace(/[^\p{L}\p{M}\s]/gu, "").trim().split(/\s+/).map(w => [...w][0] || "").slice(0, 2).join("").toUpperCase() || "?";
+  const auList = list => `<ol class="au-list">${list.map(a => `<li><span class="au-av" aria-hidden="true"${lang(a.name)}>${esc(initials(a.name))}</span><div><a href="author.html#${esc(a.id)}"${lang(a.name)}>${esc(a.name)}</a><span class="small">${esc(a.sub || "")}</span><span class="r2 card" data-r2="a:${esc(a.id)}" hidden></span></div></li>`).join("")}</ol>`;
+  const authorPicks = [...new Set(pickOrder.map(b => b.author))].map(s => D.authors.find(a => a.slug === s)).filter(Boolean);
+  let trendAuHtml = auList(authorPicks.slice(0, 3).map(a => ({ id: a.slug, name: a.name, sub: a.place })));
+  const setTrendingAuthors = list => { trendAuHtml = auList(list); const el = $("#trend-au"); if (el) el.innerHTML = trendAuHtml; };
 
   if (page === "books") {
     const root = $("#catalogue");
@@ -276,7 +282,10 @@
     // Trending: the three books readers added most. account.js fills it in; until then, three of PaperSoul's picks.
     const trending = () => `<section class="group" aria-labelledby="trend-h">
         <div class="group-h"><h3 id="trend-h">Trending.</h3><span class="small">Most added by PaperSoul readers · published by others</span></div>
-        <div class="grid fav-books trend-grid" id="trend-grid">${trendHtml}</div>
+        <div class="fav-split trend-split">
+          <div class="grid fav-books trend-grid" id="trend-grid">${trendHtml}</div>
+          <div><p class="small fav-h">Trending authors</p><div id="trend-au">${trendAuHtml}</div></div>
+        </div>
       </section>`;
     const myList = () => {
       const bs = getList().map(s => D.books.find(b => b.slug === s)).filter(Boolean);
@@ -582,7 +591,7 @@
     }
   });
   /* ---------- accounts: loaded only once Supabase is set in config.js ---------- */
-  window.PS = { D, esc, lang, authorOf, track, getList, LIST, cover, coverLink, reveal, year, item, setTrending, pickOrder, lineupMonth: fill.when };
+  window.PS = { D, esc, lang, authorOf, track, getList, LIST, cover, coverLink, reveal, year, item, setTrending, setTrendingAuthors, authorPicks, pickOrder, lineupMonth: fill.when };
   if (C.supabaseUrl && C.supabaseKey) {
     const s = document.createElement("script");
     s.src = "assets/js/account.js";
