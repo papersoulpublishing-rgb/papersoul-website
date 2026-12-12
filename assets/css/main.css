@@ -862,3 +862,6 @@ button.tot-side:hover, a.tot-side:hover { transform: translateY(-4px); border-co
 .ext-cover { width: min(46%, 270px); }
 .ext-cover .cover { box-shadow: 0 14px 30px -14px rgba(30, 20, 10, .3); }
 @media (max-width: 760px) { .ext-cover { width: min(44%, 220px); } }
+.books-find { margin: 0 0 24px; }
+.books-find .find-form { max-width: 560px; }
+.books-find .find-list { max-width: 760px; }

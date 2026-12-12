@@ -1213,6 +1213,37 @@
     reveal(sec);
   };
 
+  /* ---------- Books & Authors page: search any book or author, and rate it ---------- */
+  const booksSearch = () => {
+    const wrap = $("#bfind");
+    if (!wrap || wrap.dataset.on) return;
+    wrap.dataset.on = "1";
+    wrap.hidden = false;
+    const fq = $("#bfind-q"), st = $("#bfind-status"), list = $("#bfind-list");
+    let seq = 0, timer = 0;
+    const row = (cv, title, sub, key) => `<li><div class="find-cv">${cv}</div><div class="find-b"><p class="find-t">${title}</p><p class="small">${sub}</p><div class="r2 row" data-r2="${key}"></div></div></li>`;
+    const clear = () => { seq++; clearTimeout(timer); list.innerHTML = ""; st.textContent = ""; };
+    const run = async () => {
+      const q = fq.value.trim(), my = ++seq;
+      clearTimeout(timer);
+      if (q.length < 2) return clear();
+      st.textContent = "Searching…";
+      const [ra, rb] = await Promise.allSettled([searchAuthors(q), searchBooks(q)]);
+      if (my !== seq) return; // a newer search is on its way
+      if (ra.status === "rejected" && rb.status === "rejected") { st.textContent = "Search isn't working right now. Please try again in a minute."; return; }
+      const as = ra.value || [], bs = rb.value || [];
+      bs.forEach(i => { if (isExt(i.slug)) pend.b[i.slug] = i; });
+      as.forEach(a => { if (!a.site) pend.a[a.id] = a; });
+      list.innerHTML = (as.length ? `<li class="find-h">Authors</li>${as.map(a => row(avatar(a), authorLink(a), [a.years, a.known ? `known for ${esc(a.known)}` : "", a.site ? "on PaperSoul" : ""].filter(Boolean).join(" · "), `a:${esc(a.id)}`)).join("")}` : "")
+        + (bs.length ? `${as.length ? `<li class="find-h">Books</li>` : ""}${bs.map(i => row(anyCover(i), anyTitle(i), `<span${lang(i.author)}>${esc(i.author)}</span>${i.site ? `${i.author ? " · " : ""}on PaperSoul's list` : ""}`, `b:${esc(i.slug)}`)).join("")}` : "");
+      const n = as.length + bs.length;
+      st.innerHTML = n ? `${n} found <span class="find-credit">· search by ${searchedWith || "Open Library"}</span> · <button class="link-btn" type="button" data-bclear>Clear</button>` : "Nothing found. Try fewer words, or check the spelling.";
+    };
+    fq.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(run, fq.value.trim().length < 2 ? 0 : 350); });
+    $("#bfind-form").addEventListener("submit", e => { e.preventDefault(); run(); });
+    st.addEventListener("click", e => { if (e.target.closest("[data-bclear]")) { fq.value = ""; clear(); fq.focus(); } });
+  };
+
   /* ---------- a reader's public profile ---------- */
   const readerPage = async () => {
     const root = $("#reader");
@@ -1273,6 +1304,7 @@
     else if (page === "account") accountPage();
     else if (page === "book") renderBook();
     else if (page === "reader") readerPage();
+    else if (page === "books") booksSearch();
     else if (page === "community") { renderVote(); renderTot(); renderFavs(); }
   };
   const { data: { session } } = await sb.auth.getSession();

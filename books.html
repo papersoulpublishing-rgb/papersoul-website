@@ -45,6 +45,14 @@
         </div>
       </div>
     </div>
+    <div class="find books-find" id="bfind" hidden>
+      <form class="find-form" id="bfind-form" role="search" novalidate>
+        <label class="sr" for="bfind-q">Search any book or author to rate</label>
+        <div class="si-row"><input id="bfind-q" type="search" maxlength="120" placeholder="Search any book or author to rate" autocomplete="off"><button class="btn" type="submit">Search</button></div>
+      </form>
+      <p class="status" role="status" id="bfind-status"></p>
+      <ul class="find-list" id="bfind-list"></ul>
+    </div>
     <a class="quiz-cta" href="#quiz" data-quiz data-reveal>
       <span><b>Not sure what to read?</b> Five quick questions, one book for you.</span>
       <span class="qc-go">Take the quiz</span>
